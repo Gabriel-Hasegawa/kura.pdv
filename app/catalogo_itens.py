@@ -1,0 +1,197 @@
+"""Catálogo Unificado de Produtos e Serviços (módulo opcional `produtos_estoque`).
+
+Regras da Seção 4.1:
+  - Dropdown inicial: Produto (PRODUCT) ou Serviço (SERVICE)
+  - Produto: controle de quantidade (estoque) + NCM/CEST/CFOP/Origem opcionais no protótipo
+    com ALERTA preventivo se NCM ou CEST forem deixados em branco
+  - Serviço: sem movimentação de estoque físico + LC 116 / CNAE / ISS opcionais no protótipo
+    com ALERTA preventivo se deixados em branco
+  - Filtros obrigatórios: código específico, nome e data
+"""
+from __future__ import annotations
+
+import secrets
+from decimal import Decimal, InvalidOperation
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse
+from . import db, web as W
+
+r = APIRouter(prefix='/_pdv/itens')
+
+
+def _dec(val: str, padrao: str = '0') -> Decimal:
+    s = (val or '').strip().replace('R$', '').replace(' ', '')
+    if ',' in s and '.' in s:
+        s = s.replace('.', '').replace(',', '.')
+    elif ',' in s:
+        s = s.replace(',', '.')
+    try:
+        return Decimal(s or padrao)
+    except InvalidOperation:
+        return Decimal(padrao)
+
+
+def _gerar_codigo_item(tipo: str) -> str:
+    prefixo = 'PRD-' if tipo == 'PRODUCT' else 'SRV-'
+    return prefixo + secrets.token_hex(3).upper()
+
+
+def alerta_fiscal_item(tipo: str, *, ncm: str, cest: str, service_code_lc116: str, cnae: str, iss_rate: str) -> str:
+    """Retorna alerta preventivo caso os campos fiscais fiquem em branco no protótipo."""
+    if tipo == 'PRODUCT':
+        faltando = []
+        if not ncm:
+            faltando.append('NCM')
+        if not cest:
+            faltando.append('CEST')
+        if faltando:
+            return (
+                f"Alerta fiscal: produto cadastrado sem {' e '.join(faltando)} "
+                'para tributação em futura emissão de NF-e.'
+            )
+    elif tipo == 'SERVICE':
+        faltando = []
+        if not service_code_lc116:
+            faltando.append('Código de Serviço (LC 116)')
+        if not cnae:
+            faltando.append('CNAE')
+        if not iss_rate:
+            faltando.append('Alíquota ISS')
+        if faltando:
+            return (
+                f"Alerta fiscal: serviço cadastrado sem {', '.join(faltando)} "
+                'para futura emissão de NFS-e.'
+            )
+    return ''
+
+
+@r.get('', response_class=HTMLResponse)
+def listar_itens(request: Request, codigo: str = '', nome: str = '', data: str = '', tipo: str = ''):
+    u = W.exige(request, 'acessar_pdv')
+    W.check_module_access(request, 'produtos_estoque', u)
+    inst = request.state.instancia
+
+    clausulas = ['deleted_at IS NULL']
+    params: list = []
+    if codigo.strip():
+        clausulas.append('lower(code) = lower(%s)')
+        params.append(codigo.strip()[:50])
+    if nome.strip():
+        clausulas.append('name ILIKE %s')
+        params.append(f'%{nome.strip()[:120]}%')
+    if data.strip():
+        clausulas.append('created_at::date = %s::date')
+        params.append(data.strip()[:10])
+    if tipo.strip().upper() in ('PRODUCT', 'SERVICE'):
+        clausulas.append('type = %s')
+        params.append(tipo.strip().upper())
+
+    query = (
+        'SELECT id, code, type, name, sale_price, cost_price, stock_quantity, '
+        'ncm, cest, cfop, origin, service_code_lc116, cnae, iss_rate, created_at '
+        'FROM catalog_items WHERE ' + ' AND '.join(clausulas) + ' '
+        'ORDER BY id DESC LIMIT 200'
+    )
+    itens = db.todos(inst['banco'], query, tuple(params))
+
+    return W.templates.TemplateResponse(
+        request,
+        'pdv/itens.html',
+        W.ctx_instancia(
+            request,
+            user=u,
+            atual='/itens',
+            itens=itens,
+            filtro_codigo=codigo,
+            filtro_nome=nome,
+            filtro_data=data,
+            filtro_tipo=tipo,
+        ),
+    )
+
+
+@r.post('')
+async def criar_item(request: Request):
+    u = W.exige(request, 'acessar_pdv')
+    W.check_module_access(request, 'produtos_estoque', u)
+    f = await W.ler_form(request)
+    inst = request.state.instancia
+
+    item_type = f.get('type', 'PRODUCT').upper()
+    if item_type not in ('PRODUCT', 'SERVICE'):
+        return W.ir('/itens', 'Tipo inválido (selecione Produto ou Serviço).', request)
+
+    name = f.get('name', '').strip()
+    if not name:
+        return W.ir('/itens', 'Informe o nome do produto ou serviço.', request)
+
+    sale_price = _dec(f.get('sale_price', '0'))
+    if sale_price < 0:
+        return W.ir('/itens', 'O preço de venda não pode ser negativo.', request)
+    cost_raw = f.get('cost_price', '').strip()
+    cost_price = _dec(cost_raw) if cost_raw else None
+
+    # Serviço não possui movimentação de estoque físico
+    stock_quantity = _dec(f.get('stock_quantity', '0')) if item_type == 'PRODUCT' else Decimal('0')
+    if stock_quantity < 0:
+        return W.ir('/itens', 'A quantidade em estoque não pode ser negativa.', request)
+
+    code = (f.get('code', '').strip().upper() or _gerar_codigo_item(item_type))[:50]
+
+    # Campos fiscais opcionais no protótipo
+    ncm = f.get('ncm', '').strip()[:10] if item_type == 'PRODUCT' else ''
+    cest = f.get('cest', '').strip()[:10] if item_type == 'PRODUCT' else ''
+    cfop = f.get('cfop', '').strip()[:10] if item_type == 'PRODUCT' else ''
+    origin = f.get('origin', '').strip()[:5] if item_type == 'PRODUCT' else ''
+
+    lc116 = f.get('service_code_lc116', '').strip()[:15] if item_type == 'SERVICE' else ''
+    cnae = f.get('cnae', '').strip()[:15] if item_type == 'SERVICE' else ''
+    iss_raw = f.get('iss_rate', '').strip() if item_type == 'SERVICE' else ''
+    iss_rate = _dec(iss_raw) if iss_raw else None
+
+    novo = db.exe(
+        inst['banco'],
+        'INSERT INTO catalog_items '
+        '(code, type, name, sale_price, cost_price, stock_quantity, '
+        ' ncm, cest, cfop, origin, service_code_lc116, cnae, iss_rate) '
+        'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) '
+        'RETURNING id, code, name, type',
+        (
+            code,
+            item_type,
+            name[:180],
+            sale_price,
+            cost_price,
+            stock_quantity,
+            ncm or None,
+            cest or None,
+            cfop or None,
+            origin or None,
+            lc116 or None,
+            cnae or None,
+            iss_rate,
+        ),
+    )
+
+    W.auditar(
+        request,
+        action='CREATE_CATALOG_ITEM',
+        target_table='catalog_items',
+        target_id=novo['id'],
+        requested_by_user_id=u['id'],
+        details={'code': novo['code'], 'type': novo['type'], 'name': novo['name']},
+    )
+
+    alerta = alerta_fiscal_item(
+        item_type,
+        ncm=ncm,
+        cest=cest,
+        service_code_lc116=lc116,
+        cnae=cnae,
+        iss_rate=iss_raw,
+    )
+    rotulo = 'Produto' if item_type == 'PRODUCT' else 'Serviço'
+    msg = f"{rotulo} {novo['name']} ({novo['code']}) cadastrado."
+    if alerta:
+        msg = f'{msg} {alerta}'
+    return W.ir('/itens', msg, request)

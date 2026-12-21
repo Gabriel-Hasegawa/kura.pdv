@@ -1,0 +1,74 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Clientes{% endblock %}
+{% block conteudo %}
+<h1 style="margin-top:0">Clientes (PF e PJ)</h1>
+
+<form method="get" action="/clientes" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
+  <div class="campo" style="margin:0"><label for="f-codigo">Código específico</label><input id="f-codigo" name="codigo" value="{{ filtro_codigo }}" placeholder="Ex.: CLI-0000"></div>
+  <div class="campo" style="margin:0"><label for="f-nome">Nome / Razão Social</label><input id="f-nome" name="nome" value="{{ filtro_nome }}" placeholder="Buscar por nome"></div>
+  <div class="campo" style="margin:0"><label for="f-data">Data de cadastro</label><input id="f-data" name="data" type="date" value="{{ filtro_data }}"></div>
+  <button class="btn" type="submit">Filtrar</button>
+</form>
+
+<div class="card" style="margin-bottom:20px">
+  <h2 style="margin-top:0;font-size:1.05rem">Novo Cliente</h2>
+  <form method="post" action="/clientes" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <div class="campo" style="margin:0">
+      <label for="person_type">Tipo</label>
+      <select id="person_type" name="person_type">
+        <option value="PF">Pessoa Física (PF)</option>
+        <option value="PJ">Pessoa Jurídica (PJ)</option>
+      </select>
+    </div>
+    <div class="campo" style="margin:0"><label for="code">Código (opcional)</label><input id="code" name="code" placeholder="Automático"></div>
+    <div class="campo" style="margin:0"><label for="name">Nome / Razão Social</label><input id="name" name="name" required></div>
+    <div class="campo" style="margin:0"><label for="document">CPF / CNPJ</label><input id="document" name="document"></div>
+    <div class="campo" style="margin:0"><label for="email">E-mail</label><input id="email" name="email" type="email"></div>
+    <div class="campo" style="margin:0"><label for="phone">Telefone</label><input id="phone" name="phone"></div>
+    <button class="btn" type="submit">Cadastrar Cliente</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:1.05rem">Lista de Clientes</h2>
+  <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+    <thead>
+      <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+        <th style="padding:8px">Código</th>
+        <th style="padding:8px">Tipo</th>
+        <th style="padding:8px">Nome</th>
+        <th style="padding:8px">CPF / CNPJ</th>
+        <th style="padding:8px">Contato</th>
+        <th style="padding:8px">Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in clientes %}
+        <tr style="border-bottom:1px solid #F1F5F9">
+          <td style="padding:8px"><code>{{ c.code }}</code></td>
+          <td style="padding:8px">{{ c.person_type or '—' }}</td>
+          <td style="padding:8px">
+            <strong>{{ c.name }}</strong>
+            {% if c.is_system_default %}<span class="badge badge-pago" style="margin-left:6px">Padrão do sistema</span>{% endif %}
+          </td>
+          <td style="padding:8px">{{ c.document or '—' }}</td>
+          <td style="padding:8px">{{ c.email or '' }} {% if c.phone %}<small>{{ c.phone }}</small>{% endif %}</td>
+          <td style="padding:8px">
+            {% if c.is_system_default %}
+              <small style="color:#64748B">Protegido</small>
+            {% else %}
+              <button
+                type="button"
+                class="btn outline"
+                style="padding:4px 10px;font-size:.8rem;color:#DC2626;border-color:#FECACA"
+                onclick="abrirExclusao2FA({tabela:'customers', id:{{ c.id }}, rotulo:'cliente {{ c.name|e }}', redirect:'/clientes'})"
+              >Excluir</button>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

@@ -1,0 +1,117 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Produtos e Serviços{% endblock %}
+{% block conteudo %}
+<h1 style="margin-top:0">Catálogo Unificado — Produtos e Serviços</h1>
+
+<form method="get" action="/itens" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end;margin-bottom:20px">
+  <div class="campo" style="margin:0"><label for="f-codigo">Código específico</label><input id="f-codigo" name="codigo" value="{{ filtro_codigo }}"></div>
+  <div class="campo" style="margin:0"><label for="f-nome">Nome</label><input id="f-nome" name="nome" value="{{ filtro_nome }}"></div>
+  <div class="campo" style="margin:0"><label for="f-data">Data</label><input id="f-data" name="data" type="date" value="{{ filtro_data }}"></div>
+  <div class="campo" style="margin:0">
+    <label for="f-tipo">Tipo</label>
+    <select id="f-tipo" name="tipo">
+      <option value="">Todos</option>
+      <option value="PRODUCT"{% if filtro_tipo == 'PRODUCT' %} selected{% endif %}>Produto</option>
+      <option value="SERVICE"{% if filtro_tipo == 'SERVICE' %} selected{% endif %}>Serviço</option>
+    </select>
+  </div>
+  <button class="btn" type="submit">Filtrar</button>
+</form>
+
+<div class="card" style="margin-bottom:20px">
+  <h2 style="margin-top:0;font-size:1.05rem">Novo Cadastro</h2>
+  <form method="post" action="/itens" id="form-item-catalogo">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">
+      <div class="campo">
+        <label for="item-type">Tipo de cadastro</label>
+        <select id="item-type" name="type">
+          <option value="PRODUCT">Produto (com estoque)</option>
+          <option value="SERVICE">Serviço (sem estoque físico)</option>
+        </select>
+      </div>
+      <div class="campo"><label for="code">Código (opcional)</label><input id="code" name="code" placeholder="Automático"></div>
+      <div class="campo"><label for="name">Nome / Descrição</label><input id="name" name="name" required></div>
+      <div class="campo"><label for="sale_price">Valor de venda (R$)</label><input id="sale_price" name="sale_price" required placeholder="0,00"></div>
+      <div class="campo"><label for="cost_price">Custo (R$ — opcional)</label><input id="cost_price" name="cost_price" placeholder="0,00"></div>
+    </div>
+
+    <div id="campos-produto" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:8px;padding-top:12px;border-top:1px solid #E2E8F0">
+      <div class="campo"><label for="stock_quantity">Quantidade em estoque</label><input id="stock_quantity" name="stock_quantity" value="0"></div>
+      <div class="campo"><label for="ncm">NCM (NF-e — opcional no protótipo)</label><input id="ncm" name="ncm" maxlength="10"></div>
+      <div class="campo"><label for="cest">CEST (NF-e — opcional no protótipo)</label><input id="cest" name="cest" maxlength="10"></div>
+      <div class="campo"><label for="cfop">CFOP</label><input id="cfop" name="cfop" maxlength="10"></div>
+      <div class="campo"><label for="origin">Origem</label><input id="origin" name="origin" maxlength="5" placeholder="0"></div>
+    </div>
+
+    <div id="campos-servico" style="display:none;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:8px;padding-top:12px;border-top:1px solid #E2E8F0">
+      <div class="campo"><label for="service_code_lc116">Código Serviço LC 116 (NFS-e)</label><input id="service_code_lc116" name="service_code_lc116" maxlength="15"></div>
+      <div class="campo"><label for="cnae">CNAE</label><input id="cnae" name="cnae" maxlength="15"></div>
+      <div class="campo"><label for="iss_rate">Alíquota ISS (%)</label><input id="iss_rate" name="iss_rate" placeholder="Ex.: 2.00"></div>
+    </div>
+
+    <button class="btn" style="margin-top:10px" type="submit">Salvar no Catálogo</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:1.05rem">Itens Cadastrados</h2>
+  <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+    <thead>
+      <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+        <th style="padding:8px">Código</th>
+        <th style="padding:8px">Tipo</th>
+        <th style="padding:8px">Nome</th>
+        <th style="padding:8px">Preço</th>
+        <th style="padding:8px">Estoque</th>
+        <th style="padding:8px">Fiscal</th>
+        <th style="padding:8px">Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for it in itens %}
+        <tr style="border-bottom:1px solid #F1F5F9">
+          <td style="padding:8px"><code>{{ it.code }}</code></td>
+          <td style="padding:8px">
+            {% if it.type == 'PRODUCT' %}<span class="badge badge-pago">Produto</span>{% else %}<span class="badge badge-receber">Serviço</span>{% endif %}
+          </td>
+          <td style="padding:8px"><strong>{{ it.name }}</strong></td>
+          <td style="padding:8px">{{ it.sale_price|moeda }}</td>
+          <td style="padding:8px">{{ it.stock_quantity if it.type == 'PRODUCT' else '—' }}</td>
+          <td style="padding:8px;font-size:.8rem;color:#475569">
+            {% if it.type == 'PRODUCT' %}
+              NCM: {{ it.ncm or '⚠ vazio' }} · CEST: {{ it.cest or '⚠ vazio' }}
+            {% else %}
+              LC116: {{ it.service_code_lc116 or '⚠ vazio' }} · ISS: {{ it.iss_rate or '⚠' }}%
+            {% endif %}
+          </td>
+          <td style="padding:8px">
+            <button
+              type="button"
+              class="btn outline"
+              style="padding:4px 10px;font-size:.8rem;color:#DC2626;border-color:#FECACA"
+              onclick="abrirExclusao2FA({tabela:'catalog_items', id:{{ it.id }}, rotulo:'item {{ it.name|e }}', redirect:'/itens'})"
+            >Excluir</button>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+(function(){
+  const sel = document.getElementById('item-type');
+  const prod = document.getElementById('campos-produto');
+  const serv = document.getElementById('campos-servico');
+  if (!sel) return;
+  function atualizar(){
+    const isProd = sel.value === 'PRODUCT';
+    prod.style.display = isProd ? 'grid' : 'none';
+    serv.style.display = isProd ? 'none' : 'grid';
+  }
+  sel.addEventListener('change', atualizar);
+  atualizar();
+})();
+</script>
+{% endblock %}

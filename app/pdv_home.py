@@ -38,14 +38,7 @@ def transparencia_modulos(request: Request):
     )
 
 
-# Endpoints de verificação de trava checkModuleAccess (base para Sprints 4-6)
-@r.get('/itens', response_class=HTMLResponse)
-def itens_guard(request: Request):
-    u = W.exige(request, 'acessar_pdv')
-    W.check_module_access(request, 'produtos_estoque', u)
-    return HTMLResponse('<h1>Catálogo de Produtos e Serviços</h1>')
-
-
+# Endpoints de verificação de trava checkModuleAccess (base para Sprints 5-6)
 @r.get('/propostas', response_class=HTMLResponse)
 def propostas_guard(request: Request):
     u = W.exige(request, 'acessar_pdv')
