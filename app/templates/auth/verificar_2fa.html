@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verificação 2FA — {{ tema.empresa_nome }}</title>
+  {% if tema.google_fonts_url %}<link rel="stylesheet" href="{{ tema.google_fonts_url }}">{% endif %}
+  <link rel="stylesheet" href="{{ estatico('kura.css') }}">
+  <style>{{ tema.css_variables()|safe }}</style>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="card auth-card">
+    <h1 style="margin-top:0;font-size:1.25rem">Segundo Fator (2FA)</h1>
+    {% if erro %}<div class="erro">{{ erro }}</div>{% endif %}
+    <p style="color:#475569;font-size:.9rem">Informe o código de 6 dígitos do aplicativo autenticador para <strong>{{ conta.email }}</strong>.</p>
+    <form method="post" action="/auth/2fa">
+      <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+      <div class="campo"><label for="codigo">Código do autenticador (6 dígitos)</label><input id="codigo" name="codigo" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></div>
+      <details style="margin-bottom:14px">
+        <summary style="cursor:pointer;font-size:.88rem;color:#475569">Usar código de recuperação único</summary>
+        <div class="campo" style="margin-top:8px"><label for="recuperacao">Código de recuperação</label><input id="recuperacao" name="recuperacao" placeholder="XXXX-XXXX-XXXX"></div>
+      </details>
+      <button class="btn" style="width:100%" type="submit">Entrar</button>
+    </form>
+  </div>
+</div>
+</body>
+</html>

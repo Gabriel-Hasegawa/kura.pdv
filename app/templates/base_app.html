@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}{{ tema.empresa_nome }}{% endblock %} — {{ NOME_PLATAFORMA }}</title>
+  {% if tema.google_fonts_url %}<link rel="stylesheet" href="{{ tema.google_fonts_url }}">{% endif %}
+  <link rel="stylesheet" href="{{ estatico('kura.css') }}">
+  <style>{{ tema.css_variables()|safe }}</style>
+</head>
+<body>
+<div class="kura-shell nav-{{ tema.navbar_posicao }}">
+  <nav class="kura-nav" aria-label="Navegação principal">
+    <a class="kura-brand" href="/">
+      {% if tema.logo_url %}<img src="{{ tema.logo_url }}" alt="{{ tema.empresa_nome }}">{% endif %}
+      <span>{{ tema.empresa_nome }}</span>
+    </a>
+
+    <div class="kura-nav-links">
+      {% if area == 'admin' %}
+        <a class="kura-nav-item{% if atual == '/' %} ativo{% endif %}" href="/">Visão Geral (Admin)</a>
+        <a class="kura-nav-item{% if atual == '/usuarios' %} ativo{% endif %}" href="/usuarios">Usuários e Cargos</a>
+        <a class="kura-nav-item{% if atual == '/auditoria' %} ativo{% endif %}" href="/auditoria">Auditoria</a>
+      {% else %}
+        <a class="kura-nav-item{% if atual == '/' %} ativo{% endif %}" href="/">Início</a>
+        {% for m in nav_modulos %}
+          <a class="kura-nav-item{% if atual == m.rota %} ativo{% endif %}{% if not m.liberado %} bloqueado{% endif %}" href="{{ m.rota }}">
+            <span>{{ m.nome }}</span>
+            {% if not m.liberado %}<span class="cadeado" title="Módulo não contratado" aria-label="Bloqueado">🔒</span>{% endif %}
+          </a>
+        {% endfor %}
+      {% endif %}
+    </div>
+
+    <div style="display:flex;align-items:center;gap:8px;{% if tema.navbar_posicao != 'top' %}flex-direction:column;align-items:stretch;margin-top:auto{% else %}margin-left:auto{% endif %}">
+      {% if user %}
+        <div style="font-size:.82rem;opacity:.88;padding:4px 8px">
+          <strong>{{ user.name }}</strong> · <small>{{ user.role }}</small>
+          <div><a href="/auth/sair" style="color:inherit;text-decoration:underline;font-size:.78rem">Sair</a></div>
+        </div>
+      {% endif %}
+      <a class="kura-nav-suporte" href="/suporte?tela={{ request.url.path }}">💬 Suporte</a>
+    </div>
+  </nav>
+
+  <main class="kura-main">
+    {% set m = pega_msg(request) %}{% if m %}<div class="msg">{{ m }}</div>{% endif %}
+    {% block conteudo %}{% endblock %}
+  </main>
+</div>
+</body>
+</html>

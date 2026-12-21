@@ -1,0 +1,21 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Módulos do kura{% endblock %}
+{% block conteudo %}
+<h1 style="margin-top:0">Transparência de Módulos — {{ NOME_PLATAFORMA }}</h1>
+<p style="color:#475569">Conheça todos os módulos disponíveis e suas principais funcionalidades:</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px">
+  {% for chave, nome, rota, oferta, resumo, funcs in lista_modulos %}
+    <div class="card" id="mod-{{ chave }}">
+      <h2 style="margin-top:0;font-size:1.1rem">{{ nome }}
+        {% if oferta == 'obr' %}<span class="badge badge-pago">Básico</span>
+        {% elif oferta == 'travado' %}<span class="badge badge-parcial">Em breve</span>
+        {% else %}<span class="badge badge-receber">Opcional</span>{% endif %}
+      </h2>
+      <p style="color:#475569;font-size:.92rem">{{ resumo }}</p>
+      <ul style="padding-left:18px;font-size:.9rem;color:#334155">
+        {% for item in funcs %}<li>{{ item }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}

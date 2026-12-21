@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Primeiro Acesso — {{ tema.empresa_nome }}</title>
+  {% if tema.google_fonts_url %}<link rel="stylesheet" href="{{ tema.google_fonts_url }}">{% endif %}
+  <link rel="stylesheet" href="{{ estatico('kura.css') }}">
+  <style>{{ tema.css_variables()|safe }}</style>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="card auth-card">
+    <h1 style="margin-top:0;font-size:1.3rem">Primeiro Acesso — Criar Senha</h1>
+    {% if erro %}<div class="erro">{{ erro }}</div>{% endif %}
+    {% if valido %}
+      <p style="color:#475569;font-size:.92rem">Olá, <strong>{{ conta.name }}</strong> ({{ conta.email }}). Defina uma senha forte para prosseguir para o cadastro obrigatório do 2FA.</p>
+      <form method="post" action="/auth/primeiro-acesso">
+        <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+        <input type="hidden" name="token" value="{{ token }}">
+        <div class="campo"><label for="senha">Nova senha (mín. 8 caracteres, maiúscula, minúscula, número e símbolo)</label><input id="senha" name="senha" type="password" required autocomplete="new-password"></div>
+        <div class="campo"><label for="confirma">Confirmar senha</label><input id="confirma" name="confirma" type="password" required autocomplete="new-password"></div>
+        <button class="btn" style="width:100%" type="submit">Salvar senha e configurar 2FA</button>
+      </form>
+    {% else %}
+      <p><a href="/auth/login">Voltar para o login</a></p>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,27 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Suporte{% endblock %}
+{% block conteudo %}
+<div class="card" style="max-width:600px">
+  <h1 style="margin-top:0">Suporte — {{ NOME_PLATAFORMA }}</h1>
+  <p style="color:#475569">Escolha como prefere falar com nossa equipe:</p>
+  <div style="display:flex;flex-direction:column;gap:16px;margin-top:16px">
+    <form method="post" action="/suporte/email" class="card" style="background:#F8FAFC">
+      <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="tela" value="{{ tela }}">
+      <h2 style="margin-top:0;font-size:1rem">1. Solicitar contato por E-mail</h2>
+      <p style="font-size:.86rem;color:#475569">Enviaremos automaticamente sua instância (<code>{{ instancia.slug }}</code>), usuário e tela atual (<code>{{ tela }}</code>).</p>
+      <div class="campo"><label for="mensagem">Descreva brevemente (opcional)</label><textarea id="mensagem" name="mensagem" rows="3"></textarea></div>
+      <button class="btn" type="submit">Notificar equipe por E-mail</button>
+    </form>
+
+    <div class="card" style="background:#F0FDF4;border-color:#BBF7D0">
+      <h2 style="margin-top:0;font-size:1rem">2. Atendimento via WhatsApp</h2>
+      {% if wa_url %}
+        <a class="btn sec" href="{{ wa_url }}" target="_blank" rel="noopener">Abrir WhatsApp oficial</a>
+      {% else %}
+        <p style="font-size:.88rem;color:#475569">WhatsApp de suporte não configurado no ambiente.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Instâncias — kura</title>
+  <link rel="stylesheet" href="{{ estatico('kura.css') }}">
+</head>
+<body>
+<div class="kura-shell nav-top">
+  <nav class="kura-nav">
+    <a class="kura-brand" href="/">kura · Painel Central</a>
+    <div class="kura-nav-links">
+      <a class="kura-nav-item ativo" href="/">Instâncias</a>
+      <a class="kura-nav-item" href="/instancias/nova">+ Nova Instância</a>
+    </div>
+    <a class="kura-nav-suporte" href="/sair">Sair ({{ gestor.nome }})</a>
+  </nav>
+  <main class="kura-main">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+      <h1 style="margin:0">Instâncias Provisionadas</h1>
+      <a class="btn sec" href="/instancias/nova">+ Nova Instância</a>
+    </div>
+    <div class="card">
+      {% if instancias %}
+        <table style="width:100%;border-collapse:collapse;font-size:.92rem">
+          <thead>
+            <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+              <th style="padding:8px">Empresa / Slug</th>
+              <th style="padding:8px">Subdomínios</th>
+              <th style="padding:8px">Usuários</th>
+              <th style="padding:8px">Tema / Navbar</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for i in instancias %}
+              <tr style="border-bottom:1px solid #F1F5F9">
+                <td style="padding:8px"><strong>{{ i.nome }}</strong><br><small>{{ i.slug }}</small></td>
+                <td style="padding:8px"><code>{{ i.dominio_pdv }}</code><br><code>{{ i.dominio_admin }}</code></td>
+                <td style="padding:8px">Até {{ i.max_users }}</td>
+                <td style="padding:8px">
+                  <span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:{{ i.cor_primaria }}"></span>
+                  <span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:{{ i.cor_secundaria }}"></span>
+                  {{ i.fonte }} · Navbar: <code>{{ i.navbar_posicao }}</code>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p style="color:#64748B">Nenhuma instância cadastrada ainda.</p>
+      {% endif %}
+    </div>
+  </main>
+</div>
+</body>
+</html>

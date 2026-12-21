@@ -1,0 +1,30 @@
+# nginx + certbot próprios da VPS do cliente (espelhado em deploy/no/proxy/docker-compose.yml do portal.gestao).
+# Renova certificados Let's Encrypt a cada 12h; o ativador recarrega o nginx após renovação.
+name: kura-proxy
+services:
+  nginx:
+    image: nginx:1.26-alpine
+    container_name: kura-nginx
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./conf.d:/etc/nginx/conf.d
+      - certs:/etc/letsencrypt:ro
+      - webroot:/var/www/certbot:ro
+    networks: [proxy]
+    mem_limit: 128m
+  certbot:
+    image: certbot/certbot:latest
+    container_name: kura-certbot
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 43200; done"]
+    volumes:
+      - certs:/etc/letsencrypt
+      - webroot:/var/www/certbot
+    mem_limit: 128m
+volumes:
+  certs: {}
+  webroot: {}
+networks:
+  proxy:
+    name: kura-proxy

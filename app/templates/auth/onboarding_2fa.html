@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configurar 2FA Obrigatório — {{ tema.empresa_nome }}</title>
+  {% if tema.google_fonts_url %}<link rel="stylesheet" href="{{ tema.google_fonts_url }}">{% endif %}
+  <link rel="stylesheet" href="{{ estatico('kura.css') }}">
+  <style>{{ tema.css_variables()|safe }}</style>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="card auth-card">
+    <h1 style="margin-top:0;font-size:1.25rem">Configurar Autenticador 2FA (Obrigatório)</h1>
+    {% set m = pega_msg(request) %}{% if m %}<div class="msg">{{ m }}</div>{% endif %}
+    {% if erro %}<div class="erro">{{ erro }}</div>{% endif %}
+    <p style="color:#475569;font-size:.9rem">Escaneie o QR Code no aplicativo autenticador (Google Authenticator, Authy, Microsoft Authenticator) ou digite a chave manual:</p>
+    <div style="text-align:center;margin:12px 0">{{ qr|safe }}</div>
+    <p style="text-align:center;font-family:monospace;background:#F1F5F9;padding:8px;border-radius:6px;font-weight:700">{{ segredo }}</p>
+    <form method="post" action="/auth/onboarding-2fa">
+      <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+      <div class="campo"><label for="codigo">Código de 6 dígitos gerado pelo aplicativo</label><input id="codigo" name="codigo" inputmode="numeric" maxlength="6" required autocomplete="one-time-code"></div>
+      <button class="btn" style="width:100%" type="submit">Confirmar 2FA e gerar códigos de recuperação</button>
+    </form>
+  </div>
+</div>
+</body>
+</html>

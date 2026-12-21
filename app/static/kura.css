@@ -1,0 +1,78 @@
+/* kura — Design System Base (Tema Dinâmico + Navbar top/left/right + Cadeado) */
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;font-family:var(--kura-fonte,Inter,system-ui,sans-serif);background:#F8FAFC;color:#0F172A;min-height:100vh}
+a{color:var(--kura-secundaria,#2563EB);text-decoration:none}
+a:hover{text-decoration:underline}
+
+/* Layout dinâmico conforme posição da Navbar (imutável na VPS) */
+.kura-shell{display:flex;min-height:100vh}
+.kura-shell.nav-top{flex-direction:column}
+.kura-shell.nav-left{flex-direction:row}
+.kura-shell.nav-right{flex-direction:row-reverse}
+
+.kura-nav{
+  background:var(--kura-primaria,#0F2C59);
+  color:var(--kura-texto-primaria,#FFFFFF);
+  display:flex;
+  gap:8px;
+  padding:14px 16px;
+}
+.nav-top .kura-nav{flex-direction:row;align-items:center;flex-wrap:wrap;width:100%}
+.nav-left .kura-nav,.nav-right .kura-nav{flex-direction:column;width:250px;flex-shrink:0}
+
+.kura-brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.05rem;color:inherit;padding:4px 6px}
+.kura-brand img{height:30px;width:auto;max-width:140px;object-fit:contain}
+
+.kura-nav-links{display:flex;gap:4px;flex:1}
+.nav-top .kura-nav-links{flex-direction:row;align-items:center;flex-wrap:wrap}
+.nav-left .kura-nav-links,.nav-right .kura-nav-links{flex-direction:column;margin-top:12px}
+
+.kura-nav-item{
+  display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:8px;
+  color:var(--kura-texto-primaria,#FFFFFF);font-weight:500;font-size:.92rem;transition:background .15s;
+}
+.kura-nav-item:hover{background:rgba(255,255,255,.12);text-decoration:none}
+.kura-nav-item.ativo{background:var(--kura-secundaria,#2563EB);color:var(--kura-texto-secundaria,#FFFFFF)}
+.kura-nav-item.bloqueado{opacity:.52}
+.kura-nav-item .cadeado{margin-left:auto;font-size:.85rem}
+
+.kura-nav-suporte{
+  margin-top:auto;
+  display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:8px;
+  background:rgba(255,255,255,.12);color:var(--kura-texto-primaria,#FFFFFF);
+  border:1px solid rgba(255,255,255,.22);cursor:pointer;font-weight:600;font-size:.88rem;
+}
+.nav-top .kura-nav-suporte{margin-top:0;margin-left:auto}
+.kura-nav-suporte:hover{background:rgba(255,255,255,.22);text-decoration:none}
+
+.kura-main{flex:1;padding:28px 32px;max-width:1360px;width:100%;margin:0 auto}
+
+/* Cards, formulários, botões e alertas */
+.card{background:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;padding:24px;box-shadow:0 1px 3px rgba(15,23,42,.05)}
+.auth-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:linear-gradient(135deg,var(--kura-primaria-clara,#EEF2FF),#F8FAFC)}
+.auth-card{width:100%;max-width:440px}
+.campo{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.campo label{font-size:.88rem;font-weight:600;color:#334155}
+.campo input,.campo select,.campo textarea{
+  padding:10px 12px;border:1px solid #CBD5E1;border-radius:8px;font:inherit;background:#FFFFFF;color:#0F172A;
+}
+.campo input:focus,.campo select:focus,.campo textarea:focus{outline:2px solid var(--kura-secundaria,#2563EB);border-color:transparent}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;border-radius:8px;
+  border:none;cursor:pointer;font:inherit;font-weight:600;
+  background:var(--kura-primaria,#0F2C59);color:var(--kura-texto-primaria,#FFFFFF);
+}
+.btn:hover{background:var(--kura-primaria-escura,#0A1F40);text-decoration:none}
+.btn.sec{background:var(--kura-secundaria,#2563EB);color:var(--kura-texto-secundaria,#FFFFFF)}
+.btn.outline{background:#FFFFFF;color:#0F172A;border:1px solid #CBD5E1}
+.erro{background:#FEF2F2;color:#991B1B;border:1px solid #FECACA;padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:.9rem}
+.msg{background:#EFF6FF;color:#1E40AF;border:1px solid #BFDBFE;padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:.9rem}
+.codigos-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:16px 0;font-family:ui-monospace,Consolas,monospace}
+.codigos-grid code{background:#F1F5F9;border:1px solid #CBD5E1;padding:8px 10px;border-radius:6px;text-align:center;font-weight:700}
+
+/* Badges de situação */
+.badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:.78rem;font-weight:700}
+.badge-pago{background:#DCFCE7;color:#166534}
+.badge-receber{background:#FEF9C3;color:#854D0E}
+.badge-atrasado{background:#DC2626;color:#FFFFFF}
+.badge-parcial{background:#FECACA;color:#991B1B}

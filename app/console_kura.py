@@ -1,0 +1,232 @@
+"""Painel central `kura` (/_k/*) — Criação e gestão de instâncias, checklist de módulos e tema dinâmico.
+
+Espelhado em portal.gestao/app/console.py.
+"""
+from __future__ import annotations
+
+import re
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from . import acesso as AC, ativacao as AT, config, convites as CV, db, licenca as LIC, provision, tema as T, web as W
+from .catalogo import MODULOS, MODULOS_CHECKLIST
+
+r = APIRouter(prefix='/_k')
+SLUG_RE = re.compile(r'^[a-z0-9][a-z0-9-]{1,40}$')
+
+
+def _exige_gestor(request: Request) -> dict:
+    g = request.session.get('gestor')
+    if not g:
+        raise HTTPException(status_code=307, headers={'Location': '/login'})
+    return g
+
+
+@r.get('/login', response_class=HTMLResponse)
+def login_get(request: Request):
+    return W.templates.TemplateResponse(
+        request,
+        'console/login.html',
+        {'request': request, 'erro': ''},
+    )
+
+
+@r.post('/login')
+async def login_post(request: Request):
+    f = await W.ler_form(request)
+    c = AC.Conta(request, 'gestor')
+    conta, erro = AC.verificar_senha(request, c, f.get('email', ''), f.get('senha', ''))
+    if erro or not conta:
+        return W.templates.TemplateResponse(
+            request,
+            'console/login.html',
+            {'request': request, 'erro': erro or 'Credenciais inválidas.'},
+            status_code=401,
+        )
+    AC.concluir_login(request, c, conta)
+    return W.ir('/')
+
+
+@r.get('/sair')
+def sair(request: Request):
+    request.session.pop('gestor', None)
+    return W.ir('/login', 'Sessão encerrada.', request)
+
+
+@r.get('/', response_class=HTMLResponse)
+def index(request: Request):
+    g = _exige_gestor(request)
+    instancias = db.todos(
+        db.PLATAFORMA,
+        'SELECT id, slug, nome, dominio_base, dominio_pdv, dominio_admin, max_users, '
+        'cor_primaria, cor_secundaria, fonte, navbar_posicao, ativo, criado_em '
+        'FROM instancias ORDER BY id DESC',
+    )
+    return W.templates.TemplateResponse(
+        request,
+        'console/index.html',
+        {'request': request, 'gestor': g, 'instancias': instancias},
+    )
+
+
+@r.get('/instancias/nova', response_class=HTMLResponse)
+def nova_instancia_get(request: Request):
+    g = _exige_gestor(request)
+    return W.templates.TemplateResponse(
+        request,
+        'console/nova_instancia.html',
+        {
+            'request': request,
+            'gestor': g,
+            'modulos_checklist': MODULOS_CHECKLIST,
+            'fontes': T.FONTES_DISPONIVEIS,
+            'google_fonts_preview': T.google_fonts_preview_url(),
+            'navbar_posicoes': T.NAVBAR_POSICOES,
+            'erro': '',
+            'env_gerado': '',
+            'vhost_gerado': '',
+        },
+    )
+
+
+@r.post('/instancias/nova')
+async def nova_instancia_post(request: Request):
+    g = _exige_gestor(request)
+    form_raw = await request.form()
+    # Valida CSRF usando mesma regra de ler_form
+    await W.ler_form(request)
+
+    nome = str(form_raw.get('nome') or '').strip()
+    slug = str(form_raw.get('slug') or '').strip().lower()
+    dominio_base = str(form_raw.get('dominio_base') or '').strip().lower()
+    max_users = max(1, int(str(form_raw.get('max_users') or '5')))
+    logo_url = str(form_raw.get('logo_url') or '/static/img/logo-padrao.svg').strip()
+    cor_primaria = str(form_raw.get('cor_primaria') or '#0F2C59').strip()
+    cor_secundaria = str(form_raw.get('cor_secundaria') or '#2563EB').strip()
+    fonte = str(form_raw.get('fonte') or 'Inter').strip()
+    navbar_posicao = str(form_raw.get('navbar_posicao') or 'left').strip().lower()
+
+    # Primeiro SUPER_ADMIN obrigatório na criação da instância
+    sa_nome = str(form_raw.get('sa_nome') or '').strip()
+    sa_cpf = str(form_raw.get('sa_cpf') or '').strip()
+    sa_email = str(form_raw.get('sa_email') or '').strip().lower()
+
+    modulos_selecionados = [
+        m for m in form_raw.getlist('modulos') if m in config.MODULOS_OPCIONAIS
+    ]
+
+    erro = ''
+    if not nome or not SLUG_RE.fullmatch(slug):
+        erro = 'Informe o nome da empresa e um slug válido (letras minúsculas, números e hífen).'
+    elif navbar_posicao not in T.NAVBAR_POSICOES:
+        erro = 'Posição da Navbar inválida (use top, left ou right).'
+    elif not sa_nome or not sa_cpf or not sa_email:
+        erro = 'É obrigatório informar Nome, CPF e E-mail do primeiro SUPER_ADMIN.'
+    else:
+        try:
+            dominio_base = AT.validar_dominio(dominio_base)
+        except ValueError as e:
+            erro = str(e)
+
+    if erro:
+        return W.templates.TemplateResponse(
+            request,
+            'console/nova_instancia.html',
+            {
+                'request': request,
+                'gestor': g,
+                'modulos_checklist': MODULOS_CHECKLIST,
+                'fontes': T.FONTES_DISPONIVEIS,
+                'google_fonts_preview': T.google_fonts_preview_url(),
+                'navbar_posicoes': T.NAVBAR_POSICOES,
+                'erro': erro,
+                'env_gerado': '',
+                'vhost_gerado': '',
+            },
+            status_code=400,
+        )
+
+    tema_val = T.carregar_tema(
+        empresa_nome=nome,
+        logo_url=logo_url,
+        cor_primaria=cor_primaria,
+        cor_secundaria=cor_secundaria,
+        fonte=fonte,
+        navbar_posicao=navbar_posicao,
+    )
+    banco_inst = 'kura_' + slug.replace('-', '_')
+    provision.validar_nome_banco(banco_inst)
+    dominio_pdv = f'pdv.{dominio_base}'
+    dominio_admin = f'admin.{dominio_base}'
+
+    inst = db.exe(
+        db.PLATAFORMA,
+        'INSERT INTO instancias '
+        '(slug, nome, dominio_base, dominio_pdv, dominio_admin, banco, max_users, '
+        ' logo_url, cor_primaria, cor_secundaria, fonte, navbar_posicao) '
+        'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) '
+        'RETURNING id, slug, nome, dominio_base, dominio_pdv, dominio_admin, banco, max_users, '
+        'logo_url, cor_primaria, cor_secundaria, fonte, navbar_posicao',
+        (
+            slug,
+            nome,
+            dominio_base,
+            dominio_pdv,
+            dominio_admin,
+            banco_inst,
+            max_users,
+            tema_val.logo_url,
+            tema_val.cor_primaria,
+            tema_val.cor_secundaria,
+            tema_val.fonte_nome,
+            tema_val.navbar_posicao,
+        ),
+    )
+
+    # Grava checklist de módulos (básicos sempre ativos, opcionais conforme seleção, NF travado=FALSE)
+    for chave, _, _, oferta, _, _ in MODULOS:
+        contratado = (oferta == 'obr') or (oferta == 'opc' and chave in modulos_selecionados)
+        db.exe(
+            db.PLATAFORMA,
+            'INSERT INTO instancia_modulos (instancia_id, chave, contratado) VALUES (%s, %s, %s) '
+            'ON CONFLICT (instancia_id, chave) DO UPDATE SET contratado = EXCLUDED.contratado',
+            (inst['id'], chave, contratado),
+        )
+
+    # Cria o primeiro SUPER_ADMIN e dispara o e-mail de convite obrigatório
+    _, _, _, msg_convite = CV.criar_usuario_com_convite(
+        banco_inst,
+        name=sa_nome,
+        cpf=sa_cpf,
+        email=sa_email,
+        role='SUPER_ADMIN',
+        dominio_acesso=dominio_admin,
+        empresa_nome=nome,
+        max_users=max_users,
+    )
+
+    lic = LIC.gerar_licenca(slug, max_users, modulos_selecionados)
+    env_gerado = LIC.gerar_env_instancia(inst, modulos_selecionados, lic)
+    vhost_gerado = AT.bloco_instancia(dominio_base)
+
+    db.exe(
+        db.PLATAFORMA,
+        'INSERT INTO log_console (quem, acao) VALUES (%s, %s)',
+        (g['nome'], f"Instância {slug} ({dominio_pdv} / {dominio_admin}) criada com max_users={max_users}"),
+    )
+
+    return W.templates.TemplateResponse(
+        request,
+        'console/nova_instancia.html',
+        {
+            'request': request,
+            'gestor': g,
+            'modulos_checklist': MODULOS_CHECKLIST,
+            'fontes': T.FONTES_DISPONIVEIS,
+            'google_fonts_preview': T.google_fonts_preview_url(),
+            'navbar_posicoes': T.NAVBAR_POSICOES,
+            'erro': '',
+            'sucesso': f"Instância {nome} criada! {msg_convite}",
+            'env_gerado': env_gerado,
+            'vhost_gerado': vhost_gerado,
+        },
+    )

@@ -1,0 +1,76 @@
+# kura — Sistema PDV Web Modular (espelhado na arquitetura do portal.gestao)
+# Um único código para o painel central (kura) e para as instâncias de clientes (pdv.* e admin.*).
+# Domínios, credenciais, tema dinâmico e módulos vêm do .env (copie de .env.example).
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      INTERNO_BASE: ${INTERNO_BASE:-http://app:8000}
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    volumes:
+      - dados:/srv/dados
+      - ./segredos:/srv/segredos:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      default: {}
+      proxy:
+        aliases: ["${APP_ALIAS:-kura-web-app}"]
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: 0.5
+    labels:
+      autoheal: "true"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/saude', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    command: ["python", "-m", "app.worker"]
+    environment:
+      INTERNO_BASE: ${INTERNO_BASE:-http://app:8000}
+    volumes:
+      - dados:/srv/dados
+      - ./segredos:/srv/segredos:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=96MB", "-c", "work_mem=4MB", "-c", "max_connections=40", "-c", "effective_cache_size=256MB"]
+    environment:
+      POSTGRES_USER: ${PG_USER:-kura}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-kura_dev}
+      POSTGRES_DB: ${PG_DB_PLATAFORMA:-kura_plataforma}
+      TZ: America/Sao_Paulo
+    volumes:
+      - pg:/var/lib/postgresql/data
+    mem_limit: 384m
+    memswap_limit: 384m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-kura} -d ${PG_DB_PLATAFORMA:-kura_plataforma}"]
+      interval: 5s
+      retries: 20
+
+networks:
+  proxy:
+    name: ${REDE_PROXY:-kura-proxy}
+
+volumes:
+  pg: {}
+  dados: {}

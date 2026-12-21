@@ -1,0 +1,62 @@
+"""Provisionamento inicial do kura (espelhado em portal.gestao/app/provision.py).
+
+Blindado contra SQL Injection: nomes de banco validados por regex estrita e compostos
+com psycopg.sql.Identifier.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+import psycopg
+from psycopg import sql
+from . import config
+
+AQUI = Path(__file__).parent
+MIGRACOES = sorted((AQUI / 'migrations').glob('[0-9][0-9][0-9]_*.sql'))
+MIG_PLAT = [m for m in MIGRACOES if 'plataforma' in m.stem]
+MIG_INST = [m for m in MIGRACOES if 'plataforma' not in m.stem]
+BANCO_RE = re.compile(r'^[a-z][a-z0-9_]{1,60}$')
+
+
+def validar_nome_banco(nome: str) -> str:
+    if not nome or not BANCO_RE.fullmatch(nome):
+        raise ValueError(f'Nome de banco inválido: {nome!r}')
+    return nome
+
+
+def criar_banco(nome: str) -> None:
+    nome_ok = validar_nome_banco(nome)
+    with psycopg.connect(config.dsn('postgres'), autocommit=True) as c:
+        if not c.execute('SELECT 1 FROM pg_database WHERE datname = %s', (nome_ok,)).fetchone():
+            c.execute(sql.SQL('CREATE DATABASE {}').format(sql.Identifier(nome_ok)))
+            print('banco criado:', nome_ok)
+
+
+def aplicar(banco: str, migracoes: list[Path]) -> None:
+    banco_ok = validar_nome_banco(banco)
+    with psycopg.connect(config.dsn(banco_ok), autocommit=True) as c:
+        for m in migracoes:
+            c.execute(m.read_text(encoding='utf-8'))
+            print(f'  [{banco_ok}] migration aplicada: {m.name}')
+
+
+def init() -> None:
+    if config.PAPEL in ('tudo', 'gestao'):
+        criar_banco(config.PG_DB_PLATAFORMA)
+        aplicar(config.PG_DB_PLATAFORMA, MIG_PLAT)
+    if config.PAPEL in ('tudo', 'no'):
+        criar_banco(config.PG_DB_INSTANCIA)
+        aplicar(config.PG_DB_INSTANCIA, MIG_INST)
+
+
+if __name__ == '__main__':
+    cmd = sys.argv[1] if len(sys.argv) > 1 else 'init'
+    if cmd == 'init':
+        init()
+    elif cmd == 'instancia' and len(sys.argv) > 2:
+        criar_banco(sys.argv[2])
+        aplicar(sys.argv[2], MIG_INST)
+    else:
+        print('Uso: python -m app.provision [init | instancia NOME_BANCO]')
+        sys.exit(1)

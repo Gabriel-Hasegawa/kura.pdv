@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nova Instância — kura</title>
+  <link rel="stylesheet" href="{{ google_fonts_preview }}">
+  <link rel="stylesheet" href="{{ estatico('kura.css') }}">
+</head>
+<body>
+<div class="kura-shell nav-top">
+  <nav class="kura-nav">
+    <a class="kura-brand" href="/">kura · Painel Central</a>
+    <div class="kura-nav-links">
+      <a class="kura-nav-item" href="/">Instâncias</a>
+      <a class="kura-nav-item ativo" href="/instancias/nova">+ Nova Instância</a>
+    </div>
+    <a class="kura-nav-suporte" href="/sair">Sair ({{ gestor.nome }})</a>
+  </nav>
+  <main class="kura-main" style="max-width:920px">
+    <h1 style="margin-top:0">Provisionar Nova Instância no kura</h1>
+    {% if erro %}<div class="erro">{{ erro }}</div>{% endif %}
+    {% if sucesso %}<div class="msg">{{ sucesso }}</div>{% endif %}
+
+    {% if env_gerado %}
+      <div class="card" style="margin-bottom:20px">
+        <h2 style="margin-top:0">Arquivo <code>.env</code> da VPS (com assinatura HMAC)</h2>
+        <pre style="background:#0F172A;color:#E2E8F0;padding:14px;border-radius:8px;overflow:auto">{{ env_gerado }}</pre>
+        <h2>Vhost Nginx (<code>pdv.*</code> e <code>admin.*</code>)</h2>
+        <pre style="background:#0F172A;color:#E2E8F0;padding:14px;border-radius:8px;overflow:auto">{{ vhost_gerado }}</pre>
+      </div>
+    {% endif %}
+
+    <form method="post" action="/instancias/nova" class="card">
+      <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+
+      <h2 style="margin-top:0;font-size:1.05rem">1. Identificação e Domínio</h2>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="campo"><label for="nome">Nome da Empresa</label><input id="nome" name="nome" required placeholder="Ex.: FGG Tech"></div>
+        <div class="campo"><label for="slug">Slug da Instância</label><input id="slug" name="slug" required placeholder="ex.: fgg-tech"></div>
+        <div class="campo"><label for="dominio_base">Domínio Base (gera pdv.* e admin.*)</label><input id="dominio_base" name="dominio_base" required placeholder="empresa.com.br"></div>
+        <div class="campo"><label for="max_users">Limite de Usuários (max_users)</label><input id="max_users" name="max_users" type="number" min="1" value="5" required></div>
+      </div>
+
+      <h2 style="font-size:1.05rem">2. Checklist de Módulos Contratados</h2>
+      <p style="font-size:.86rem;color:#475569;margin-top:0">
+        <strong>Sempre ativos:</strong> Clientes (com "Consumidor Final") e Pedidos de Venda.
+        <strong>Travado no protótipo:</strong> NF (NF-e / NFS-e).
+      </p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px">
+        {% for chave, m_nome, _, _, m_resumo, _ in modulos_checklist %}
+          <label style="display:flex;gap:8px;align-items:flex-start;padding:10px;border:1px solid #E2E8F0;border-radius:8px;cursor:pointer">
+            <input type="checkbox" name="modulos" value="{{ chave }}" checked>
+            <span><strong>{{ m_nome }}</strong><br><small style="color:#64748B">{{ m_resumo }}</small></span>
+          </label>
+        {% endfor %}
+      </div>
+
+      <h2 style="font-size:1.05rem">3. Tema Dinâmico (Imutável na VPS)</h2>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+        <div class="campo"><label for="logo_url">URL da Logo</label><input id="logo_url" name="logo_url" value="/static/img/logo-padrao.svg"></div>
+        <div class="campo"><label for="cor_primaria">Cor Base 1 (Primária)</label><input id="cor_primaria" name="cor_primaria" type="color" value="#0F2C59" style="height:42px"></div>
+        <div class="campo"><label for="cor_secundaria">Cor Base 2 (Secundária)</label><input id="cor_secundaria" name="cor_secundaria" type="color" value="#2563EB" style="height:42px"></div>
+      </div>
+
+      <div class="campo">
+        <label>Fonte Principal (cada opção exibida com a própria fonte)</label>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px">
+          {% for chave, info in fontes.items() %}
+            <label style="display:flex;align-items:center;gap:8px;padding:10px;border:1px solid #CBD5E1;border-radius:8px;cursor:pointer;font-family:{{ info.css|safe }}">
+              <input type="radio" name="fonte" value="{{ chave }}"{% if chave == 'Inter' %} checked{% endif %}>
+              <span>{{ info.label }} — Aa Bb 123</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="campo">
+        <label>Posição da Navbar (imutável pelo cliente após criação na VPS)</label>
+        <div style="display:flex;gap:12px">
+          {% for pos in navbar_posicoes %}
+            <label style="display:flex;align-items:center;gap:6px;padding:8px 14px;border:1px solid #CBD5E1;border-radius:8px;cursor:pointer">
+              <input type="radio" name="navbar_posicao" value="{{ pos }}"{% if pos == 'left' %} checked{% endif %}>
+              <span>{{ {'top': 'Superior (top)', 'left': 'Lateral esquerda (left)', 'right': 'Lateral direita (right)'}[pos] }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      <h2 style="font-size:1.05rem">4. Primeiro SUPER_ADMIN (Obrigatório — receberá convite por e-mail)</h2>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+        <div class="campo"><label for="sa_nome">Nome completo</label><input id="sa_nome" name="sa_nome" required></div>
+        <div class="campo"><label for="sa_cpf">CPF</label><input id="sa_cpf" name="sa_cpf" required placeholder="000.000.000-00"></div>
+        <div class="campo"><label for="sa_email">E-mail</label><input id="sa_email" name="sa_email" type="email" required></div>
+      </div>
+
+      <button class="btn" type="submit">Criar Instância e Disparar Convite</button>
+    </form>
+  </main>
+</div>
+</body>
+</html>

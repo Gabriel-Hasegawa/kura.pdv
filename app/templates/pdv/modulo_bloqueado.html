@@ -1,0 +1,10 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Módulo bloqueado{% endblock %}
+{% block conteudo %}
+<div class="card" style="max-width:640px;margin:24px auto;text-align:center">
+  <div style="font-size:2.4rem;margin-bottom:8px">🔒</div>
+  <h1 style="margin:0 0 10px">Sem acesso ao {{ modulo_nome }}, saiba mais sobre {{ modulo_nome }}</h1>
+  <p style="color:#475569;margin-bottom:20px">Este módulo não está ativo no plano atual desta instância.</p>
+  <a class="btn sec" href="/transparencia-modulos#mod-{{ modulo_chave }}">Saiba mais</a>
+</div>
+{% endblock %}

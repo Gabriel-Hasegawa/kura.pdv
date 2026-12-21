@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Códigos de Recuperação — {{ tema.empresa_nome }}</title>
+  {% if tema.google_fonts_url %}<link rel="stylesheet" href="{{ tema.google_fonts_url }}">{% endif %}
+  <link rel="stylesheet" href="{{ estatico('kura.css') }}">
+  <style>{{ tema.css_variables()|safe }}</style>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="card auth-card">
+    <h1 style="margin-top:0;font-size:1.25rem">Guarde seus Códigos de Recuperação</h1>
+    <p style="color:#991B1B;font-size:.9rem"><strong>Atenção:</strong> estes códigos são exibidos <strong>apenas uma vez</strong> e armazenados com hash no banco. Cada código é de uso único caso perca acesso ao autenticador 2FA.</p>
+    <div class="codigos-grid">
+      {% for c in codigos %}<code>{{ c }}</code>{% endfor %}
+    </div>
+    <a class="btn" style="width:100%" href="/">Já guardei meus códigos — Acessar o sistema</a>
+  </div>
+</div>
+</body>
+</html>
