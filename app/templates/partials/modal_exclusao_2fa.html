@@ -1,0 +1,32 @@
+<dialog id="modal-exclusao-2fa" style="border:none;border-radius:12px;padding:0;max-width:460px;width:92%;box-shadow:0 20px 50px rgba(15,23,42,.35)">
+  <form method="post" id="form-exclusao-2fa" class="card" style="border:none;margin:0">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="volta" id="exc-volta" value="">
+    <h2 style="margin-top:0;font-size:1.15rem">Confirmar Exclusão</h2>
+    <p id="exc-descricao" style="color:#475569;font-size:.9rem"></p>
+
+    {% if user and user.role == 'OPERATOR' %}
+      <div class="msg" style="font-size:.85rem">
+        Exclusões solicitadas por <strong>OPERATOR</strong> exigem autorização 2FA (TOTP) de um <strong>SUPER_ADMIN</strong> ativo.
+      </div>
+      <div class="campo">
+        <label for="exc-super-admin">Selecione o SUPER_ADMIN autorizador</label>
+        <select id="exc-super-admin" name="super_admin_id" required></select>
+      </div>
+      <div class="campo">
+        <label for="exc-totp">Código 2FA (6 dígitos) do SUPER_ADMIN</label>
+        <input id="exc-totp" name="codigo_totp" inputmode="numeric" maxlength="6" required autocomplete="one-time-code">
+      </div>
+    {% endif %}
+
+    <div class="campo">
+      <label for="exc-motivo">Motivo (opcional — registrado em auditoria)</label>
+      <input id="exc-motivo" name="motivo" maxlength="300" placeholder="Ex.: registro duplicado">
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
+      <button type="button" class="btn outline" id="exc-cancelar">Cancelar</button>
+      <button type="submit" class="btn" style="background:#DC2626">Confirmar Exclusão</button>
+    </div>
+  </form>
+</dialog>

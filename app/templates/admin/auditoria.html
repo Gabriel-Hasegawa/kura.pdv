@@ -1,0 +1,52 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Trilha de Auditoria{% endblock %}
+{% block conteudo %}
+<h1 style="margin-top:0">Trilha de Auditoria (Imutável)</h1>
+
+<form method="get" action="/auditoria" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
+  <div class="campo" style="margin:0"><label for="acao">Ação</label><input id="acao" name="acao" value="{{ filtro_acao }}" placeholder="Ex.: SOFT_DELETE"></div>
+  <div class="campo" style="margin:0">
+    <label for="tabela">Tabela</label>
+    <select id="tabela" name="tabela">
+      <option value="">Todas</option>
+      {% for t in tabelas_opcoes %}<option value="{{ t }}"{% if filtro_tabela == t %} selected{% endif %}>{{ t }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="campo" style="margin:0"><label for="data_ini">Data inicial</label><input id="data_ini" name="data_ini" type="date" value="{{ filtro_data_ini }}"></div>
+  <div class="campo" style="margin:0"><label for="data_fim">Data final</label><input id="data_fim" name="data_fim" type="date" value="{{ filtro_data_fim }}"></div>
+  <button class="btn" type="submit">Filtrar</button>
+</form>
+
+<div class="card">
+  {% if logs %}
+    <table style="width:100%;border-collapse:collapse;font-size:.88rem">
+      <thead>
+        <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+          <th style="padding:8px">ID</th>
+          <th style="padding:8px">Data/Hora</th>
+          <th style="padding:8px">Ação</th>
+          <th style="padding:8px">Tabela / ID</th>
+          <th style="padding:8px">Solicitado por</th>
+          <th style="padding:8px">Autorizado 2FA (Super Admin)</th>
+          <th style="padding:8px">IP</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in logs %}
+          <tr style="border-bottom:1px solid #F1F5F9">
+            <td style="padding:8px">#{{ l.id }}</td>
+            <td style="padding:8px">{{ l.created_at }}</td>
+            <td style="padding:8px"><code>{{ l.action }}</code></td>
+            <td style="padding:8px"><code>{{ l.target_table }}</code> #{{ l.target_id }}</td>
+            <td style="padding:8px">{{ l.requested_by_name or '—' }} <small>({{ l.requested_by_role or '' }})</small></td>
+            <td style="padding:8px">{{ l.approved_by_name or '—' }}</td>
+            <td style="padding:8px"><code>{{ l.ip_address or '' }}</code></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p style="color:#64748B">Nenhum registro de auditoria encontrado para os filtros informados.</p>
+  {% endif %}
+</div>
+{% endblock %}

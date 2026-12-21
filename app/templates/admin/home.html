@@ -1,8 +1,49 @@
 {% extends 'base_app.html' %}
 {% block titulo %}Painel Administrativo{% endblock %}
 {% block conteudo %}
-<div class="card">
+<div class="card" style="margin-bottom:20px">
   <h1 style="margin-top:0">Painel Administrativo — {{ tema.empresa_nome }}</h1>
-  <p>Usuários ativos: <strong>{{ usuarios_ativos }} / {{ max_users }}</strong> <small>(DEVELOPER não entra na contagem)</small></p>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:16px">
+    <div class="card" style="background:#F8FAFC">
+      <small style="color:#64748B">Usuários Ativos (Licença)</small>
+      <div style="font-size:1.6rem;font-weight:800;margin-top:4px">{{ usuarios_ativos }} / {{ max_users }}</div>
+      <small style="color:#64748B">DEVELOPER não entra na contagem</small>
+    </div>
+    <div class="card" style="background:#F8FAFC">
+      <small style="color:#64748B">Ações Rápidas</small>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <a class="btn sec" href="/usuarios">Gerenciar Usuários</a>
+        <a class="btn outline" href="/auditoria">Ver Auditoria</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:1.05rem">Últimos Eventos de Auditoria</h2>
+  {% if ultimos_logs %}
+    <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+      <thead>
+        <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+          <th style="padding:8px">ID</th>
+          <th style="padding:8px">Ação</th>
+          <th style="padding:8px">Tabela / Registro</th>
+          <th style="padding:8px">IP</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for l in ultimos_logs %}
+          <tr style="border-bottom:1px solid #F1F5F9">
+            <td style="padding:8px">#{{ l.id }}</td>
+            <td style="padding:8px"><code>{{ l.action }}</code></td>
+            <td style="padding:8px">{{ l.target_table }} #{{ l.target_id }}</td>
+            <td style="padding:8px"><code>{{ l.ip_address }}</code></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p style="color:#64748B">Nenhum evento registrado ainda.</p>
+  {% endif %}
 </div>
 {% endblock %}

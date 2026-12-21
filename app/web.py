@@ -159,7 +159,7 @@ class RoteadorPorDominio:
             novo = '/_desconhecido'
         elif area == 'kura':
             novo = '/_k' + path if config.PAPEL != 'no' else '/_desconhecido'
-        elif path.startswith('/auth/') or path == '/auth' or path.startswith('/suporte'):
+        elif path.startswith('/auth/') or path == '/auth' or path.startswith('/suporte') or path.startswith('/exclusao'):
             novo = path
         elif area == 'admin':
             novo = '/_admin' + path

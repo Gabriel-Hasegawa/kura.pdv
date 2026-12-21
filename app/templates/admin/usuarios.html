@@ -1,0 +1,90 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Usuários e Cargos{% endblock %}
+{% block conteudo %}
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+  <div>
+    <h1 style="margin:0">Usuários e Cargos</h1>
+    <small style="color:#64748B">Uso da licença: <strong>{{ usuarios_ativos }} / {{ max_users }}</strong> usuários ativos (DEVELOPER não entra na contagem)</small>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:20px">
+  <h2 style="margin-top:0;font-size:1.05rem">Convidar Novo Usuário</h2>
+  {% if usuarios_ativos >= max_users and user.role != 'DEVELOPER' %}
+    <div class="erro">Limite contratado atingido ({{ usuarios_ativos }}/{{ max_users }}). Desative um usuário ou contate o suporte para ampliar o plano.</div>
+  {% else %}
+    <form method="post" action="/usuarios" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;align-items:end">
+      <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+      <div class="campo" style="margin:0"><label for="name">Nome completo</label><input id="name" name="name" required></div>
+      <div class="campo" style="margin:0"><label for="cpf">CPF</label><input id="cpf" name="cpf" required placeholder="000.000.000-00"></div>
+      <div class="campo" style="margin:0"><label for="email">E-mail (login)</label><input id="email" name="email" type="email" required></div>
+      <div class="campo" style="margin:0">
+        <label for="role">Nível de acesso</label>
+        <select id="role" name="role">
+          <option value="OPERATOR">OPERATOR (apenas pdv.*)</option>
+          <option value="SUPER_ADMIN">SUPER_ADMIN (pdv.* e admin.*)</option>
+          {% if user.role == 'DEVELOPER' %}<option value="DEVELOPER">DEVELOPER (irrestrito)</option>{% endif %}
+        </select>
+      </div>
+      <button class="btn" type="submit">Criar e Enviar Convite</button>
+    </form>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:1.05rem">Usuários Cadastrados</h2>
+  <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+    <thead>
+      <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+        <th style="padding:8px">Nome / E-mail</th>
+        <th style="padding:8px">CPF</th>
+        <th style="padding:8px">Cargo</th>
+        <th style="padding:8px">Onboarding 2FA</th>
+        <th style="padding:8px">Status</th>
+        <th style="padding:8px">Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in usuarios %}
+        <tr style="border-bottom:1px solid #F1F5F9">
+          <td style="padding:8px"><strong>{{ u.name }}</strong><br><small style="color:#64748B">{{ u.email }}</small></td>
+          <td style="padding:8px"><code>{{ u.cpf }}</code></td>
+          <td style="padding:8px">
+            <form method="post" action="/usuarios/{{ u.id }}/cargo" style="display:flex;gap:6px;align-items:center">
+              <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+              <select name="role" style="padding:4px 8px;border:1px solid #CBD5E1;border-radius:6px">
+                <option value="OPERATOR"{% if u.role == 'OPERATOR' %} selected{% endif %}>OPERATOR</option>
+                <option value="SUPER_ADMIN"{% if u.role == 'SUPER_ADMIN' %} selected{% endif %}>SUPER_ADMIN</option>
+                {% if user.role == 'DEVELOPER' or u.role == 'DEVELOPER' %}<option value="DEVELOPER"{% if u.role == 'DEVELOPER' %} selected{% endif %}>DEVELOPER</option>{% endif %}
+              </select>
+              <button class="btn outline" style="padding:4px 8px;font-size:.8rem" type="submit">Salvar</button>
+            </form>
+          </td>
+          <td style="padding:8px">
+            {% if u.onboarding_completed and u.totp_enabled %}
+              <span class="badge badge-pago">Concluído</span>
+            {% else %}
+              <span class="badge badge-receber">Pendente</span>
+            {% endif %}
+          </td>
+          <td style="padding:8px">
+            {% if u.is_active %}<span class="badge badge-pago">Ativo</span>{% else %}<span class="badge badge-atrasado">Inativo</span>{% endif %}
+          </td>
+          <td style="padding:8px;display:flex;gap:6px;flex-wrap:wrap">
+            <form method="post" action="/usuarios/{{ u.id }}/status">
+              <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+              <button class="btn outline" style="padding:4px 10px;font-size:.8rem" type="submit">{{ 'Desativar' if u.is_active else 'Reativar' }}</button>
+            </form>
+            {% if u.is_active and not u.onboarding_completed %}
+              <form method="post" action="/usuarios/{{ u.id }}/reenviar-convite">
+                <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+                <button class="btn sec" style="padding:4px 10px;font-size:.8rem" type="submit">Reenviar convite</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
