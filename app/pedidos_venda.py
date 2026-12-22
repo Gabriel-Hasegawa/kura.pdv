@@ -344,13 +344,47 @@ async def editar_pedido(request: Request, oid: int):
     if not ped or ped['status'] != 'OPEN':
         return W.ir('/pedidos', 'Apenas pedidos em aberto podem ser editados.', request)
 
-    cid_raw = f.get('customer_id', '').strip()
-    cid = int(cid_raw) if cid_raw.isdigit() else ped['customer_id']
+    contas_lancadas = ped['financial_status'] == 'LAUNCHED'
+    estoque_lancado = ped['stock_status'] == 'LAUNCHED'
+
+    # Regra 1: se Contas já foram lançadas, o pedido é 100% imodificável até estornar contas
+    if contas_lancadas:
+        return W.ir(
+            '/pedidos',
+            f"Pedido {ped['code']} bloqueado para edição: estorne as contas antes de modificar o pedido.",
+            request,
+        )
+
     parcelas_planejadas = _parse_parcelas_planejadas(f.get('parcelas_json', ''))
     payment_type = ped.get('payment_type')
     if parcelas_planejadas:
         formas = {p['payment_method'] for p in parcelas_planejadas}
         payment_type = next(iter(formas)) if len(formas) == 1 else 'MIXED'
+
+    # Regra 2: se SOMENTE o Estoque foi lançado, permite manipular APENAS os pagamentos/parcelas (itens/totais bloqueados)
+    if estoque_lancado:
+        db.exe(
+            banco,
+            'UPDATE sales_orders SET payment_type = %s, planned_payments = %s WHERE id = %s',
+            (payment_type, Jsonb(parcelas_planejadas), oid),
+        )
+        W.auditar(
+            request,
+            action='UPDATE_SALES_ORDER_PAYMENTS_ONLY',
+            target_table='sales_orders',
+            target_id=oid,
+            requested_by_user_id=u['id'],
+            details={'code': ped['code'], 'installments_planned': len(parcelas_planejadas)},
+        )
+        return W.ir(
+            '/pedidos',
+            f"Pagamentos do pedido {ped['code']} atualizados (itens e totais mantidos travados pois o estoque já está lançado).",
+            request,
+        )
+
+    # Regra 3: nenhum lançamento ativo -> edição integral permitida
+    cid_raw = f.get('customer_id', '').strip()
+    cid = int(cid_raw) if cid_raw.isdigit() else ped['customer_id']
 
     try:
         itens = PRP._parse_itens_form(banco, f.get('itens_json', '[]'))
@@ -362,11 +396,14 @@ async def editar_pedido(request: Request, oid: int):
     except ValueError as e:
         return W.ir('/pedidos', str(e), request)
 
+    tem_produto = any(i['item_type'] == 'PRODUCT' for i in itens)
+    stock_status = 'PENDING' if tem_produto else 'NOT_APPLICABLE'
+
     db.exe(
         banco,
         'UPDATE sales_orders SET customer_id = %s, public_description = %s, internal_notes = %s, '
         'payment_type = %s, planned_payments = %s, discount_amount = %s, other_expenses = %s, '
-        'items_total = %s, total_amount = %s WHERE id = %s',
+        'items_total = %s, total_amount = %s, stock_status = %s WHERE id = %s',
         (
             cid,
             f.get('public_description', '').strip(),
@@ -377,6 +414,7 @@ async def editar_pedido(request: Request, oid: int):
             totais.outras_despesas,
             totais.total_itens,
             totais.total_venda,
+            stock_status,
             oid,
         ),
     )
@@ -401,6 +439,82 @@ async def editar_pedido(request: Request, oid: int):
         details={'code': ped['code'], 'total_amount': str(totais.total_venda)},
     )
     return W.ir('/pedidos', f"Pedido de Venda {ped['code']} atualizado.", request)
+
+
+@r.post('/{oid}/estornar-contas')
+async def estornar_contas(request: Request, oid: int):
+    """Estorno individual de Contas (independente do estoque)."""
+    u = W.exige(request, 'acessar_pdv')
+    await W.ler_form(request)
+    banco = request.state.instancia['banco']
+
+    ped = db.um(banco, 'SELECT * FROM sales_orders WHERE id = %s AND deleted_at IS NULL', (oid,))
+    if not ped:
+        return W.ir('/pedidos', 'Pedido de Venda não encontrado.', request)
+    if ped['status'] != 'OPEN':
+        return W.ir('/pedidos', 'Reabra o pedido ("Em aberto") antes de estornar contas.', request)
+    if ped['financial_status'] != 'LAUNCHED':
+        return W.ir('/pedidos', f"O pedido {ped['code']} não possui contas lançadas para estornar.", request)
+
+    db.exe(
+        banco,
+        "UPDATE accounts_receivable SET status = 'CANCELED' WHERE sales_order_id = %s AND status <> 'CANCELED'",
+        (oid,),
+    )
+    db.exe(banco, "UPDATE sales_orders SET financial_status = 'PENDING' WHERE id = %s", (oid,))
+    W.auditar(
+        request,
+        action='ROLLBACK_ACCOUNTS',
+        target_table='sales_orders',
+        target_id=oid,
+        requested_by_user_id=u['id'],
+        details={'code': ped['code']},
+    )
+    return W.ir('/pedidos', f"Contas do pedido {ped['code']} estornadas com sucesso.", request)
+
+
+@r.post('/{oid}/estornar-estoque')
+async def estornar_estoque(request: Request, oid: int):
+    """Estorno individual de Estoque (independente das contas)."""
+    u = W.exige(request, 'acessar_pdv')
+    await W.ler_form(request)
+    banco = request.state.instancia['banco']
+
+    ped = db.um(banco, 'SELECT * FROM sales_orders WHERE id = %s AND deleted_at IS NULL', (oid,))
+    if not ped:
+        return W.ir('/pedidos', 'Pedido de Venda não encontrado.', request)
+    if ped['status'] != 'OPEN':
+        return W.ir('/pedidos', 'Reabra o pedido ("Em aberto") antes de estornar estoque.', request)
+    if ped['stock_status'] != 'LAUNCHED':
+        return W.ir('/pedidos', f"O pedido {ped['code']} não possui estoque lançado para estornar.", request)
+
+    itens_prod = db.todos(
+        banco,
+        "SELECT item_id, quantity FROM sales_order_items WHERE sales_order_id = %s AND item_type = 'PRODUCT'",
+        (oid,),
+    )
+    for it in itens_prod:
+        db.exe(
+            banco,
+            'UPDATE catalog_items SET stock_quantity = stock_quantity + %s WHERE id = %s',
+            (it['quantity'], it['item_id']),
+        )
+        db.exe(
+            banco,
+            "INSERT INTO stock_movements (item_id, sales_order_id, user_id, movement_type, quantity) "
+            "VALUES (%s, %s, %s, 'ROLLBACK', %s)",
+            (it['item_id'], oid, u['id'], it['quantity']),
+        )
+    db.exe(banco, "UPDATE sales_orders SET stock_status = 'PENDING' WHERE id = %s", (oid,))
+    W.auditar(
+        request,
+        action='ROLLBACK_STOCK',
+        target_table='sales_orders',
+        target_id=oid,
+        requested_by_user_id=u['id'],
+        details={'code': ped['code'], 'items_count': len(itens_prod)},
+    )
+    return W.ir('/pedidos', f"Estoque do pedido {ped['code']} estornado com sucesso.", request)
 
 
 @r.post('/{oid}/lancar-contas')

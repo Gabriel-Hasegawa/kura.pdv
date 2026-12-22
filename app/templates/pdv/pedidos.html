@@ -42,20 +42,32 @@
             {% else %}<span class="badge badge-receber">Em aberto</span>{% endif %}
           </td>
           <td style="padding:8px;text-align:right;white-space:nowrap">
-            {% if o.status == 'OPEN' %}
-              <button type="button" class="btn outline" style="padding:4px 10px;font-size:.82rem;margin-right:4px" onclick="abrirEditarPedido({{ o.id }})">Editar</button>
-            {% endif %}
+            <button type="button" class="btn outline" style="padding:4px 10px;font-size:.82rem;margin-right:4px" onclick="abrirEditarPedido({{ o.id }})">{{ 'Visualizar' if (o.status != 'OPEN' or o.financial_status == 'LAUNCHED') else 'Editar' }}</button>
             <details style="display:inline-block;position:relative">
               <summary class="btn outline" style="padding:4px 10px;list-style:none;cursor:pointer" aria-label="Ações do pedido">⋮</summary>
-              <div class="card" style="position:absolute;right:0;z-index:20;min-width:190px;padding:8px;text-align:left;display:flex;flex-direction:column;gap:4px">
-                <form method="post" action="/pedidos/{{ o.id }}/lancar-contas">
-                  <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
-                  <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem" type="submit">1. Lançar contas</button>
-                </form>
-                <form method="post" action="/pedidos/{{ o.id }}/lancar-estoque">
-                  <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
-                  <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem" type="submit">2. Lançar estoque</button>
-                </form>
+              <div class="card" style="position:absolute;right:0;z-index:20;min-width:195px;padding:8px;text-align:left;display:flex;flex-direction:column;gap:4px">
+                {% if o.financial_status == 'LAUNCHED' %}
+                  <form method="post" action="/pedidos/{{ o.id }}/estornar-contas">
+                    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+                    <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem;color:#B45309;border-color:#FDE68A" type="submit">1. Estornar contas</button>
+                  </form>
+                {% else %}
+                  <form method="post" action="/pedidos/{{ o.id }}/lancar-contas">
+                    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+                    <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem" type="submit">1. Lançar contas</button>
+                  </form>
+                {% endif %}
+                {% if o.stock_status == 'LAUNCHED' %}
+                  <form method="post" action="/pedidos/{{ o.id }}/estornar-estoque">
+                    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+                    <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem;color:#B45309;border-color:#FDE68A" type="submit">2. Estornar estoque</button>
+                  </form>
+                {% else %}
+                  <form method="post" action="/pedidos/{{ o.id }}/lancar-estoque">
+                    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+                    <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem" type="submit">2. Lançar estoque</button>
+                  </form>
+                {% endif %}
                 <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem;opacity:.5" type="button" disabled title="Desativado neste protótipo">3. Gerar NF (em breve)</button>
                 <form method="post" action="/pedidos/{{ o.id }}/finalizar">
                   <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
@@ -89,6 +101,7 @@
       <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-novo-pedido')">✕</button>
     </div>
     <div class="modal-body">
+      <div id="aviso-bloqueio-pedido" class="erro" style="display:none"></div>
       {{ grade_comercial('grade-pedido', mostrar_pagamento=True) }}
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
@@ -103,13 +116,51 @@
       </div>
     </div>
     <div class="modal-foot">
-      <button type="button" class="btn outline" onclick="fecharModal('modal-novo-pedido')">Cancelar</button>
-      <button type="submit" class="btn-destaque">Salvar Pedido de Venda</button>
+      <button type="button" class="btn outline" onclick="fecharModal('modal-novo-pedido')">Fechar</button>
+      <button type="submit" class="btn-destaque" id="btn-salvar-pedido">Salvar Pedido de Venda</button>
     </div>
   </form>
 </dialog>
 
 <script>
+function aplicarTravaModalPedido({ travarCorpo, travarPagamentos, mensagemAviso }){
+  const form = document.getElementById('form-pedido');
+  const aviso = document.getElementById('aviso-bloqueio-pedido');
+  const btnSalvar = document.getElementById('btn-salvar-pedido');
+  const root = document.getElementById('grade-pedido');
+
+  if (mensagemAviso) {
+    aviso.textContent = mensagemAviso;
+    aviso.style.display = 'block';
+  } else {
+    aviso.style.display = 'none';
+  }
+
+  // Corpo do pedido: cliente, itens, totais e descrições
+  const seletoresCorpo = [
+    '[data-cli-busca]', '[data-linhas] input', '[data-linhas] button',
+    '[data-add-linha]', '[data-tot-desc]', '[data-tot-desp]',
+    '#ped_public_description', '#ped_internal_notes'
+  ];
+  seletoresCorpo.forEach(sel => {
+    form.querySelectorAll(sel).forEach(el => { el.disabled = !!travarCorpo; });
+  });
+
+  // Área de pagamentos/parcelas
+  ['[data-parcelas-box] input', '[data-parcelas-box] select', '[data-parcelas-box] button', '[data-add-parcela]'].forEach(sel => {
+    form.querySelectorAll(sel).forEach(el => { el.disabled = !!travarPagamentos; });
+  });
+
+  if (btnSalvar) {
+    if (travarCorpo && travarPagamentos) {
+      btnSalvar.style.display = 'none';
+    } else {
+      btnSalvar.style.display = '';
+      btnSalvar.textContent = (travarCorpo && !travarPagamentos) ? 'Salvar Pagamentos / Parcelas' : 'Salvar Pedido de Venda';
+    }
+  }
+}
+
 function abrirNovoPedido(){
   const form = document.getElementById('form-pedido');
   form.action = '/pedidos';
@@ -119,6 +170,7 @@ function abrirNovoPedido(){
   const lb = form.querySelector('[data-lancamentos-box]');
   if (lb) lb.style.display = 'flex';
   if (window.KuraGrades && window.KuraGrades['grade-pedido']) window.KuraGrades['grade-pedido'].resetar();
+  aplicarTravaModalPedido({ travarCorpo: false, travarPagamentos: false, mensagemAviso: '' });
   abrirModal('modal-novo-pedido');
 }
 
@@ -128,12 +180,39 @@ async function abrirEditarPedido(oid){
   const d = await res.json();
   const form = document.getElementById('form-pedido');
   form.action = `/pedidos/${oid}/editar`;
-  document.getElementById('titulo-modal-pedido').textContent = `Editar Pedido ${d.code}`;
+  document.getElementById('titulo-modal-pedido').textContent = `Pedido ${d.code}`;
   document.getElementById('ped_public_description').value = d.public_description || '';
   document.getElementById('ped_internal_notes').value = d.internal_notes || '';
   const lb = form.querySelector('[data-lancamentos-box]');
   if (lb) lb.style.display = 'none';
   if (window.KuraGrades && window.KuraGrades['grade-pedido']) window.KuraGrades['grade-pedido'].carregar(d);
+
+  const contasLanc = d.financial_status === 'LAUNCHED';
+  const estLanc = d.stock_status === 'LAUNCHED';
+
+  if (d.status !== 'OPEN') {
+    aplicarTravaModalPedido({
+      travarCorpo: true, travarPagamentos: true,
+      mensagemAviso: `Pedido com status ${d.status} — somente leitura. Use "6. Em aberto" nos 3 pontinhos para reabrir.`
+    });
+  } else if (contasLanc && estLanc) {
+    aplicarTravaModalPedido({
+      travarCorpo: true, travarPagamentos: true,
+      mensagemAviso: 'Estoque e Contas já foram lançados — pedido somente leitura até estornar os lançamentos nos 3 pontinhos (⋮).'
+    });
+  } else if (contasLanc) {
+    aplicarTravaModalPedido({
+      travarCorpo: true, travarPagamentos: true,
+      mensagemAviso: 'Contas já foram lançadas — pedido somente leitura até clicar em "Estornar contas" nos 3 pontinhos (⋮).'
+    });
+  } else if (estLanc) {
+    aplicarTravaModalPedido({
+      travarCorpo: true, travarPagamentos: false,
+      mensagemAviso: 'Estoque já lançado — itens e totais estão travados até estornar o estoque, mas você pode configurar os Pagamentos/Parcelas abaixo para lançar contas.'
+    });
+  } else {
+    aplicarTravaModalPedido({ travarCorpo: false, travarPagamentos: false, mensagemAviso: '' });
+  }
   abrirModal('modal-novo-pedido');
 }
 </script>
