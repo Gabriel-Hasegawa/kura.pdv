@@ -38,14 +38,7 @@ def transparencia_modulos(request: Request):
     )
 
 
-# Endpoints de verificação de trava checkModuleAccess (base para Sprint 6)
-@r.get('/contas', response_class=HTMLResponse)
-def contas_guard(request: Request):
-    u = W.exige(request, 'acessar_pdv')
-    W.check_module_access(request, 'contas', u)
-    return HTMLResponse('<h1>Contas</h1>')
-
-
+# Endpoint de módulo fiscal travado no protótipo (NF-e / NFS-e)
 @r.get('/nf', response_class=HTMLResponse)
 def nf_guard(request: Request):
     u = W.exige(request, 'acessar_pdv')

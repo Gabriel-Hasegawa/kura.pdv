@@ -1,0 +1,151 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Contas{% endblock %}
+{% block conteudo %}
+<h1 style="margin-top:0">Contas</h1>
+
+<form method="get" action="/contas" class="card" style="display:grid;grid-template-columns:2fr 1fr auto;gap:12px;align-items:end;margin-bottom:20px">
+  <div class="campo" style="margin:0"><label for="f-nome">🔍 Buscar por nome</label><input id="f-nome" name="nome" value="{{ filtro_nome }}" placeholder="Nome do cliente"></div>
+  <div class="campo" style="margin:0"><label for="f-data">Data de vencimento</label><input id="f-data" name="data" type="date" value="{{ filtro_data }}"></div>
+  <button class="btn" type="submit">Filtrar</button>
+</form>
+
+<!-- Box inline para Baixa Parcial (dentro da própria página Contas) -->
+<div id="box-baixa-parcial" class="card" style="display:none;margin-bottom:20px;border-color:var(--kura-secundaria);background:#F8FAFC">
+  <h2 style="margin-top:0;font-size:1.05rem">Baixa Parcial da Parcela <span id="bp-titulo"></span></h2>
+  <p style="font-size:.9rem;color:#475569;margin-top:0">
+    Valor total: <strong id="bp-total"></strong> · Saldo restante: <strong id="bp-restante"></strong>
+  </p>
+  <form method="post" id="form-baixa-parcial" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <div class="campo" style="margin:0;min-width:200px">
+      <label for="bp-valor">Valor a subtrair desta parcela (R$)</label>
+      <input id="bp-valor" name="valor" required placeholder="0,00">
+    </div>
+    <button class="btn sec" type="submit">Confirmar Baixa Parcial</button>
+    <button class="btn outline" type="button" onclick="document.getElementById('box-baixa-parcial').style.display='none'">Cancelar</button>
+  </form>
+</div>
+
+<div class="card">
+  <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+    <thead>
+      <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+        <th style="padding:8px">Nome</th>
+        <th style="padding:8px">ID do pedido</th>
+        <th style="padding:8px">Valor da parcela</th>
+        <th style="padding:8px">Situação</th>
+        <th style="padding:8px">Data</th>
+        <th style="padding:8px;text-align:right">⋮</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in contas %}
+        <tr style="border-bottom:1px solid #F1F5F9;cursor:pointer" onclick="abrirHistoricoConta({{ c.id }})">
+          <td style="padding:8px"><strong>{{ c.customer_name }}</strong> <small style="color:#64748B">({{ c.installment_number }}/{{ c.total_installments }})</small></td>
+          <td style="padding:8px" onclick="event.stopPropagation()">
+            <a href="/pedidos?codigo={{ c.order_code }}" style="font-weight:700">#{{ c.sales_order_id }} · {{ c.order_code }}</a>
+          </td>
+          <td style="padding:8px">
+            <strong>{{ c.amount|moeda }}</strong>
+            {% if c.status == 'PARTIAL' %}<br><small style="color:#991B1B">Restante: {{ c.restante|moeda }}</small>{% endif %}
+          </td>
+          <td style="padding:8px"><span class="badge {{ c.situacao_classe }}">{{ c.situacao_rotulo }}</span></td>
+          <td style="padding:8px">{{ c.due_date }}</td>
+          <td style="padding:8px;text-align:right" onclick="event.stopPropagation()">
+            {% if c.status != 'PAID' %}
+              <details style="display:inline-block;position:relative">
+                <summary class="btn outline" style="padding:4px 10px;list-style:none;cursor:pointer">⋮</summary>
+                <div class="card" style="position:absolute;right:0;z-index:20;min-width:170px;padding:8px;text-align:left;display:flex;flex-direction:column;gap:4px">
+                  <button
+                    type="button"
+                    class="btn outline"
+                    style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem"
+                    onclick="abrirBaixaParcial({{ c.id }}, '{{ c.order_code|e }}', '{{ c.amount|moeda }}', '{{ c.restante|moeda }}')"
+                  >Baixa parcial</button>
+                  <button
+                    type="button"
+                    class="btn sec"
+                    style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem"
+                    onclick="abrirBaixaTotal({{ c.id }}, {{ c.sales_order_id }}, '{{ c.order_code|e }}', '{{ c.restante|moeda }}')"
+                  >Baixa total</button>
+                </div>
+              </details>
+            {% else %}
+              <small style="color:#166534;font-weight:600">Quitada</small>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<!-- Modal central para Baixa Total -->
+<dialog id="modal-baixa-total" style="border:none;border-radius:12px;padding:0;max-width:440px;width:92%;box-shadow:0 20px 50px rgba(15,23,42,.35)">
+  <form method="post" id="form-baixa-total" class="card" style="border:none;margin:0;text-align:center">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <div style="font-size:2rem;margin-bottom:8px">✅</div>
+    <h2 style="margin-top:0;font-size:1.15rem">Confirmar Baixa Total</h2>
+    <p id="bt-texto" style="color:#475569;font-size:.94rem"></p>
+    <div style="display:flex;justify-content:center;gap:10px;margin-top:16px">
+      <button type="button" class="btn outline" onclick="document.getElementById('modal-baixa-total').close()">Cancelar</button>
+      <button type="submit" class="btn">Confirmar Pagamento Total</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Modal ao clicar na linha da conta: histórico de datas efetivas de pagamento -->
+<dialog id="modal-historico-conta" style="border:none;border-radius:12px;padding:0;max-width:500px;width:92%;box-shadow:0 20px 50px rgba(15,23,42,.35)">
+  <div class="card" style="border:none;margin:0">
+    <h2 style="margin-top:0;font-size:1.15rem">Histórico de Pagamentos</h2>
+    <p id="hc-resumo" style="color:#475569;font-size:.9rem"></p>
+    <div id="hc-lista" style="margin:12px 0;font-size:.9rem"></div>
+    <div style="text-align:right">
+      <button type="button" class="btn outline" onclick="document.getElementById('modal-historico-conta').close()">Fechar</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+function abrirBaixaParcial(id, orderCode, totalFmt, restanteFmt){
+  const box = document.getElementById('box-baixa-parcial');
+  document.getElementById('form-baixa-parcial').action = `/contas/${id}/baixa-parcial`;
+  document.getElementById('bp-titulo').textContent = `#${id} (${orderCode})`;
+  document.getElementById('bp-total').textContent = totalFmt;
+  document.getElementById('bp-restante').textContent = restanteFmt;
+  box.style.display = 'block';
+  document.getElementById('bp-valor').focus();
+}
+
+function abrirBaixaTotal(id, orderId, orderCode, restanteFmt){
+  const dlg = document.getElementById('modal-baixa-total');
+  document.getElementById('form-baixa-total').action = `/contas/${id}/baixa-total`;
+  document.getElementById('bt-texto').textContent =
+    `Confirmar que o valor de ${restanteFmt} foi pago referente ao pedido #${orderId} (${orderCode})?`;
+  dlg.showModal();
+}
+
+async function abrirHistoricoConta(id){
+  const dlg = document.getElementById('modal-historico-conta');
+  const resumo = document.getElementById('hc-resumo');
+  const lista = document.getElementById('hc-lista');
+  resumo.textContent = 'Carregando...';
+  lista.innerHTML = '';
+  dlg.showModal();
+  try {
+    const res = await fetch(`/contas/${id}/pagamentos`, { credentials: 'same-origin' });
+    const data = await res.json();
+    resumo.textContent = `Pedido #${data.conta.sales_order_id} (${data.conta.order_code}) · ${data.conta.customer_name} · Vencimento: ${data.conta.due_date}`;
+    if (!data.pagamentos.length){
+      lista.innerHTML = '<p style="color:#64748B">Nenhum pagamento registrado até o momento.</p>';
+    } else {
+      lista.innerHTML = '<ul style="padding-left:18px">' + data.pagamentos.map(
+        p => `<li><strong>R$ ${p.paid_value}</strong> em <code>${p.payment_date}</code> (${p.registered_by})</li>`
+      ).join('') + '</ul>';
+    }
+  } catch (_e) {
+    resumo.textContent = 'Erro ao carregar histórico de pagamentos.';
+  }
+}
+</script>
+{% endblock %}

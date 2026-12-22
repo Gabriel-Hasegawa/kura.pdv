@@ -266,3 +266,60 @@ def ver_auditoria(request: Request, acao: str = '', tabela: str = '', data_ini: 
             tabelas_opcoes=list(TABELAS_SOFT_DELETE.keys()) + ['users'],
         ),
     )
+
+
+@r.get('/relatorios', response_class=HTMLResponse)
+def ver_relatorios(request: Request, data_ini: str = '', data_fim: str = ''):
+    """Relatórios de venda por usuário e histórico de lançamentos financeiros (apenas SUPER_ADMIN / DEVELOPER)."""
+    u = W.exige(request, 'ver_relatorios', exigir_admin_area=True)
+    inst = request.state.instancia
+    banco = inst['banco']
+
+    clausulas_ped = ['o.deleted_at IS NULL']
+    params_ped: list = []
+    if data_ini.strip():
+        clausulas_ped.append('o.created_at::date >= %s::date')
+        params_ped.append(data_ini.strip()[:10])
+    if data_fim.strip():
+        clausulas_ped.append('o.created_at::date <= %s::date')
+        params_ped.append(data_fim.strip()[:10])
+
+    q_vendas = (
+        'SELECT o.id, o.code, o.origin, o.status, o.financial_status, o.stock_status, '
+        'o.total_amount, o.created_at, u.name AS user_name, c.name AS customer_name '
+        'FROM sales_orders o '
+        'JOIN users u ON u.id = o.user_id '
+        'JOIN customers c ON c.id = o.customer_id '
+        'WHERE ' + ' AND '.join(clausulas_ped) + ' '
+        'ORDER BY o.id DESC LIMIT 200'
+    )
+    vendas = db.todos(banco, q_vendas, tuple(params_ped))
+
+    q_pagamentos = (
+        'SELECT p.id, p.paid_value, p.payment_date, p.payment_method, '
+        'a.sales_order_id, u.name AS registered_by '
+        'FROM account_payments p '
+        'JOIN accounts_receivable a ON a.id = p.account_id '
+        'JOIN users u ON u.id = p.registered_by_user_id '
+        'ORDER BY p.payment_date DESC, p.id DESC LIMIT 100'
+    )
+    pagamentos = db.todos(banco, q_pagamentos)
+
+    total_vendas = sum((float(v['total_amount']) for v in vendas if v['status'] != 'CANCELED'), 0.0)
+    total_recebido = sum((float(p['paid_value']) for p in pagamentos), 0.0)
+
+    return W.templates.TemplateResponse(
+        request,
+        'admin/relatorios.html',
+        W.ctx_instancia(
+            request,
+            user=u,
+            atual='/relatorios',
+            vendas=vendas,
+            pagamentos=pagamentos,
+            total_vendas=total_vendas,
+            total_recebido=total_recebido,
+            filtro_data_ini=data_ini,
+            filtro_data_fim=data_fim,
+        ),
+    )

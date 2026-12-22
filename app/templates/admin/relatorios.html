@@ -1,0 +1,72 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Relatórios e Lançamentos{% endblock %}
+{% block conteudo %}
+<h1 style="margin-top:0">Relatórios de Venda e Histórico de Lançamentos</h1>
+
+<form method="get" action="/relatorios" class="card" style="display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end;margin-bottom:20px">
+  <div class="campo" style="margin:0"><label for="data_ini">Data inicial</label><input id="data_ini" name="data_ini" type="date" value="{{ filtro_data_ini }}"></div>
+  <div class="campo" style="margin:0"><label for="data_fim">Data final</label><input id="data_fim" name="data_fim" type="date" value="{{ filtro_data_fim }}"></div>
+  <button class="btn" type="submit">Filtrar Período</button>
+</form>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-bottom:20px">
+  <div class="card">
+    <small style="color:#64748B">Total de Vendas (exceto canceladas)</small>
+    <div style="font-size:1.7rem;font-weight:800;margin-top:4px">{{ total_vendas|moeda }}</div>
+  </div>
+  <div class="card">
+    <small style="color:#64748B">Total Efetivamente Recebido (Baixas)</small>
+    <div style="font-size:1.7rem;font-weight:800;margin-top:4px;color:#166534">{{ total_recebido|moeda }}</div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:20px">
+  <h2 style="margin-top:0;font-size:1.05rem">Pedidos de Venda por Operador</h2>
+  <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+    <thead>
+      <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+        <th style="padding:8px">Pedido</th>
+        <th style="padding:8px">Cliente</th>
+        <th style="padding:8px">Usuário responsável</th>
+        <th style="padding:8px">Status</th>
+        <th style="padding:8px">Valor</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for v in vendas %}
+        <tr style="border-bottom:1px solid #F1F5F9">
+          <td style="padding:8px"><code>{{ v.code }}</code></td>
+          <td style="padding:8px">{{ v.customer_name }}</td>
+          <td style="padding:8px">{{ v.user_name }}</td>
+          <td style="padding:8px">{{ v.status }}</td>
+          <td style="padding:8px"><strong>{{ v.total_amount|moeda }}</strong></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:1.05rem">Histórico de Recebimentos (Baixas)</h2>
+  <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+    <thead>
+      <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+        <th style="padding:8px">Data</th>
+        <th style="padding:8px">Pedido</th>
+        <th style="padding:8px">Valor recebido</th>
+        <th style="padding:8px">Registrado por</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in pagamentos %}
+        <tr style="border-bottom:1px solid #F1F5F9">
+          <td style="padding:8px">{{ p.payment_date }}</td>
+          <td style="padding:8px">#{{ p.sales_order_id }}</td>
+          <td style="padding:8px"><strong>{{ p.paid_value|moeda }}</strong></td>
+          <td style="padding:8px">{{ p.registered_by }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

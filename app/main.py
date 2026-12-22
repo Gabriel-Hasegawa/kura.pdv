@@ -33,6 +33,7 @@ from . import (  # noqa: E402
     frente_caixa,
     pedidos_venda,
     estoque,
+    contas,
 )
 
 app.include_router(pdv_home.r)
@@ -42,6 +43,7 @@ app.include_router(propostas.r)
 app.include_router(frente_caixa.r)
 app.include_router(pedidos_venda.r)
 app.include_router(estoque.r)
+app.include_router(contas.r)
 app.include_router(admin_painel.r)
 app.include_router(console_kura.r)
 app.include_router(suporte.r)
