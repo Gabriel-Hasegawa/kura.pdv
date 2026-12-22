@@ -41,13 +41,18 @@ def aplicar(banco: str, migracoes: list[Path]) -> None:
             print(f'  [{banco_ok}] migration aplicada: {m.name}')
 
 
+def preparar_instancia(banco: str) -> None:
+    """Cria o banco da instância e aplica todas as migrations + seed 'Consumidor Final' (idempotente)."""
+    criar_banco(banco)
+    aplicar(banco, MIG_INST)
+
+
 def init() -> None:
     if config.PAPEL in ('tudo', 'gestao'):
         criar_banco(config.PG_DB_PLATAFORMA)
         aplicar(config.PG_DB_PLATAFORMA, MIG_PLAT)
     if config.PAPEL in ('tudo', 'no'):
-        criar_banco(config.PG_DB_INSTANCIA)
-        aplicar(config.PG_DB_INSTANCIA, MIG_INST)
+        preparar_instancia(config.PG_DB_INSTANCIA)
 
 
 if __name__ == '__main__':

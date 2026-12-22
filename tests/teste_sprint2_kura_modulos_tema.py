@@ -131,9 +131,12 @@ def _csrf(html: str) -> str:
 def test_console_kura_criacao_instancia_checklist_tema_e_convite(monkeypatch):
     fake = FakeDBSprint2()
     emails = []
+    bancos_provisionados = []
+    from app import provision
     monkeypatch.setattr(db, 'um', fake.um)
     monkeypatch.setattr(db, 'todos', fake.todos)
     monkeypatch.setattr(db, 'exe', fake.exe)
+    monkeypatch.setattr(provision, 'preparar_instancia', lambda b: bancos_provisionados.append(b))
     monkeypatch.setattr(EM, '_ENVIADOR_CUSTOM', lambda to, subj, txt, html=None: emails.append((to, subj, txt)))
 
     client = TestClient(app, base_url='http://kura.localhost')

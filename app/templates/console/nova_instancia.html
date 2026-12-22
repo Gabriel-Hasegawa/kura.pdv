@@ -20,6 +20,12 @@
     <h1 style="margin-top:0">Provisionar Nova Instância no kura</h1>
     {% if erro %}<div class="erro">{{ erro }}</div>{% endif %}
     {% if sucesso %}<div class="msg">{{ sucesso }}</div>{% endif %}
+    {% if link_convite %}
+      <div class="card" style="margin-bottom:16px;background:#FFFBEB;border-color:#FDE68A">
+        <strong>Link de primeiro acesso do SUPER_ADMIN (SMTP não configurado — exibido uma única vez):</strong>
+        <div style="margin-top:6px;word-break:break-all"><code>{{ link_convite }}</code></div>
+      </div>
+    {% endif %}
 
     {% if env_gerado %}
       <div class="card" style="margin-bottom:20px">

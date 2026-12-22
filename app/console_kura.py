@@ -158,6 +158,33 @@ async def nova_instancia_post(request: Request):
     dominio_pdv = f'pdv.{dominio_base}'
     dominio_admin = f'admin.{dominio_base}'
 
+    ja_existe = db.um(
+        db.PLATAFORMA,
+        'SELECT id, slug, dominio_base FROM instancias WHERE slug = %s OR lower(dominio_base) = lower(%s)',
+        (slug, dominio_base),
+    )
+    if ja_existe:
+        return W.templates.TemplateResponse(
+            request,
+            'console/nova_instancia.html',
+            {
+                'request': request,
+                'gestor': g,
+                'modulos_checklist': MODULOS_CHECKLIST,
+                'fontes': T.FONTES_DISPONIVEIS,
+                'google_fonts_preview': T.google_fonts_preview_url(),
+                'navbar_posicoes': T.NAVBAR_POSICOES,
+                'erro': f"Já existe uma instância cadastrada com o slug '{slug}' ou domínio '{dominio_base}'.",
+                'env_gerado': '',
+                'vhost_gerado': '',
+            },
+            status_code=400,
+        )
+
+    # Cria o banco isolado da instância e aplica migrations + seed "Consumidor Final" antes de criar o 1º SUPER_ADMIN
+    if config.PAPEL == 'tudo':
+        provision.preparar_instancia(banco_inst)
+
     inst = db.exe(
         db.PLATAFORMA,
         'INSERT INTO instancias '
@@ -193,7 +220,7 @@ async def nova_instancia_post(request: Request):
         )
 
     # Cria o primeiro SUPER_ADMIN e dispara o e-mail de convite obrigatório
-    _, _, _, msg_convite = CV.criar_usuario_com_convite(
+    _, tok_convite, email_ok, msg_convite = CV.criar_usuario_com_convite(
         banco_inst,
         name=sa_nome,
         cpf=sa_cpf,
@@ -203,6 +230,7 @@ async def nova_instancia_post(request: Request):
         empresa_nome=nome,
         max_users=max_users,
     )
+    link_convite = '' if email_ok else CV.link_primeiro_acesso(dominio_admin, tok_convite)
 
     lic = LIC.gerar_licenca(slug, max_users, modulos_selecionados)
     env_gerado = LIC.gerar_env_instancia(inst, modulos_selecionados, lic)
@@ -226,6 +254,7 @@ async def nova_instancia_post(request: Request):
             'navbar_posicoes': T.NAVBAR_POSICOES,
             'erro': '',
             'sucesso': f"Instância {nome} criada! {msg_convite}",
+            'link_convite': link_convite,
             'env_gerado': env_gerado,
             'vhost_gerado': vhost_gerado,
         },
