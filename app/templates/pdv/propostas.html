@@ -1,0 +1,85 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Proposta Comercial{% endblock %}
+{% block conteudo %}
+<h1 style="margin-top:0">Proposta Comercial (Orçamentos)</h1>
+
+<form method="get" action="/propostas" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
+  <div class="campo" style="margin:0"><label for="f-codigo">Código específico</label><input id="f-codigo" name="codigo" value="{{ filtro_codigo }}"></div>
+  <div class="campo" style="margin:0"><label for="f-nome">Nome do cliente</label><input id="f-nome" name="nome" value="{{ filtro_nome }}"></div>
+  <div class="campo" style="margin:0"><label for="f-data">Data</label><input id="f-data" name="data" type="date" value="{{ filtro_data }}"></div>
+  <button class="btn" type="submit">Filtrar</button>
+</form>
+
+<div class="card" style="margin-bottom:20px">
+  <h2 style="margin-top:0;font-size:1.05rem">Nova Proposta Comercial <small style="color:#64748B">(não baixa estoque nem gera contas)</small></h2>
+  <form method="post" action="/propostas">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="campo">
+        <label for="customer_id">Cliente (padrão: Consumidor Final)</label>
+        <select id="customer_id" name="customer_id">
+          {% for c in clientes %}<option value="{{ c.id }}">{{ c.name }} ({{ c.code }})</option>{% endfor %}
+        </select>
+      </div>
+      <div class="campo"><label for="itens_json">Itens (JSON da grade)</label><input id="itens_json" name="itens_json" required placeholder='[{"item_id":1,"quantity":2,"unit_price":50.00}]'></div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="campo">
+        <label for="public_description">1. Descrição do orçamento (pública — visível ao cliente e herdada no Pedido)</label>
+        <textarea id="public_description" name="public_description" rows="3" required></textarea>
+      </div>
+      <div class="campo">
+        <label for="internal_notes">2. Descrição interna (privada — links de compra e anotações da montagem)</label>
+        <textarea id="internal_notes" name="internal_notes" rows="3" required></textarea>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;background:#F8FAFC;padding:12px;border-radius:8px;margin-bottom:12px">
+      <div class="campo" style="margin:0"><label for="discount_amount">Descontos (R$)</label><input id="discount_amount" name="discount_amount" value="0.00"></div>
+      <div class="campo" style="margin:0"><label for="other_expenses">Outras despesas (R$)</label><input id="other_expenses" name="other_expenses" value="0.00"></div>
+    </div>
+
+    <button class="btn" type="submit">Salvar Proposta Comercial</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:1.05rem">Propostas Cadastradas</h2>
+  <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+    <thead>
+      <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+        <th style="padding:8px">Código</th>
+        <th style="padding:8px">Cliente</th>
+        <th style="padding:8px">Total</th>
+        <th style="padding:8px">Status</th>
+        <th style="padding:8px">Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in propostas %}
+        <tr style="border-bottom:1px solid #F1F5F9">
+          <td style="padding:8px"><code>{{ p.code }}</code></td>
+          <td style="padding:8px"><strong>{{ p.customer_name }}</strong></td>
+          <td style="padding:8px"><strong>{{ p.total_amount|moeda }}</strong></td>
+          <td style="padding:8px"><span class="badge {{ 'badge-pago' if p.status == 'CONVERTED' else 'badge-receber' }}">{{ p.status }}</span></td>
+          <td style="padding:8px;display:flex;gap:6px;flex-wrap:wrap">
+            {% if p.status == 'OPEN' %}
+              <form method="post" action="/propostas/{{ p.id }}/converter">
+                <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+                <button class="btn sec" style="padding:4px 10px;font-size:.8rem" type="submit">Converter em Pedido</button>
+              </form>
+            {% endif %}
+            <button
+              type="button"
+              class="btn outline"
+              style="padding:4px 10px;font-size:.8rem;color:#DC2626;border-color:#FECACA"
+              onclick="abrirExclusao2FA({tabela:'proposals', id:{{ p.id }}, rotulo:'proposta {{ p.code|e }}', redirect:'/propostas'})"
+            >Excluir</button>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

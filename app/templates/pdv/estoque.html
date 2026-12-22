@@ -1,0 +1,57 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Controle de Estoque{% endblock %}
+{% block conteudo %}
+<h1 style="margin-top:0">Controle de Estoque — Entradas, Saídas e Estornos</h1>
+
+<form method="get" action="/estoque" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
+  <div class="campo" style="margin:0"><label for="f-codigo">Código específico</label><input id="f-codigo" name="codigo" value="{{ filtro_codigo }}"></div>
+  <div class="campo" style="margin:0"><label for="f-nome">Nome do produto</label><input id="f-nome" name="nome" value="{{ filtro_nome }}"></div>
+  <div class="campo" style="margin:0"><label for="f-data">Data</label><input id="f-data" name="data" type="date" value="{{ filtro_data }}"></div>
+  <button class="btn" type="submit">Filtrar</button>
+</form>
+
+<div class="card" style="margin-bottom:20px">
+  <h2 style="margin-top:0;font-size:1.05rem">Registrar Entrada de Estoque</h2>
+  <form method="post" action="/estoque/entrada" style="display:grid;grid-template-columns:2fr 1fr auto;gap:12px;align-items:end">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <div class="campo" style="margin:0">
+      <label for="item_id">Produto</label>
+      <select id="item_id" name="item_id" required>
+        {% for p in produtos %}<option value="{{ p.id }}">{{ p.code }} — {{ p.name }} (saldo: {{ p.stock_quantity }})</option>{% endfor %}
+      </select>
+    </div>
+    <div class="campo" style="margin:0"><label for="quantity">Quantidade</label><input id="quantity" name="quantity" value="1" required></div>
+    <button class="btn" type="submit">Lançar Entrada</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0;font-size:1.05rem">Movimentações por Data</h2>
+  <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+    <thead>
+      <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+        <th style="padding:8px">Data</th>
+        <th style="padding:8px">Produto</th>
+        <th style="padding:8px">Tipo</th>
+        <th style="padding:8px">Quantidade</th>
+        <th style="padding:8px">Pedido</th>
+        <th style="padding:8px">Usuário</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in movimentacoes %}
+        <tr style="border-bottom:1px solid #F1F5F9">
+          <td style="padding:8px">{{ m.created_at }}</td>
+          <td style="padding:8px"><code>{{ m.item_code }}</code> — {{ m.item_name }}</td>
+          <td style="padding:8px">
+            <span class="badge {{ 'badge-pago' if m.movement_type == 'IN' else ('badge-receber' if m.movement_type == 'ROLLBACK' else 'badge-atrasado') }}">{{ m.movement_type }}</span>
+          </td>
+          <td style="padding:8px"><strong>{{ m.quantity }}</strong></td>
+          <td style="padding:8px">{{ m.order_code or '—' }}</td>
+          <td style="padding:8px">{{ m.user_name }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

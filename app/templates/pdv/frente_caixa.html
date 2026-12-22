@@ -1,0 +1,85 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Frente de Caixa{% endblock %}
+{% block conteudo %}
+<h1 style="margin-top:0">Frente de Caixa (PDV Balcão)</h1>
+
+<div style="display:grid;grid-template-columns:1.3fr 1fr;gap:20px;align-items:start">
+  <div class="card">
+    <h2 style="margin-top:0;font-size:1.05rem">Adicionar Itens Rápidos</h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">
+      {% for it in catalogo %}
+        <button
+          type="button"
+          class="card"
+          style="text-align:left;cursor:pointer;padding:12px"
+          onclick="pdvAdicionar({id:{{ it.id }}, code:'{{ it.code|e }}', name:'{{ it.name|e }}', price:{{ it.sale_price }}})"
+        >
+          <div style="font-size:.76rem;color:#64748B">{{ it.code }}</div>
+          <div style="font-weight:700;margin:2px 0">{{ it.name }}</div>
+          <div style="color:var(--kura-secundaria);font-weight:700">{{ it.sale_price|moeda }}</div>
+        </button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <form method="post" action="/frente-caixa/finalizar" class="card" id="form-pdv">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="itens_json" id="pdv-itens-json" value="[]">
+    <h2 style="margin-top:0;font-size:1.05rem">Resumo da Compra</h2>
+
+    <div class="campo">
+      <label for="customer_id">Cliente (opcional — padrão: Consumidor Final)</label>
+      <select id="customer_id" name="customer_id">
+        <option value="">Consumidor Final (Automático)</option>
+        {% for c in clientes %}<option value="{{ c.id }}">{{ c.name }} ({{ c.code }})</option>{% endfor %}
+      </select>
+    </div>
+
+    <div id="pdv-lista" style="min-height:110px;border:1px solid #E2E8F0;border-radius:8px;padding:10px;margin-bottom:12px;font-size:.9rem">
+      <small style="color:#64748B">Nenhum item adicionado ainda.</small>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+      <span>Nº de itens:</span><strong id="pdv-qtd">0</strong>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid #E2E8F0;margin-bottom:12px">
+      <span>Total da venda:</span>
+      <strong id="pdv-total" style="font-size:1.5rem">R$ 0,00</strong>
+    </div>
+
+    <button class="btn" style="width:100%" type="submit">Finalizar Venda (À vista → Pedidos)</button>
+  </form>
+</div>
+
+<script>
+const pdvCarrinho = [];
+function pdvRender(){
+  const box = document.getElementById('pdv-lista');
+  const inp = document.getElementById('pdv-itens-json');
+  const qtdEl = document.getElementById('pdv-qtd');
+  const totEl = document.getElementById('pdv-total');
+  if (!pdvCarrinho.length){
+    box.innerHTML = '<small style="color:#64748B">Nenhum item adicionado ainda.</small>';
+    inp.value = '[]'; qtdEl.textContent = '0'; totEl.textContent = 'R$ 0,00'; return;
+  }
+  let qtd = 0, tot = 0;
+  box.innerHTML = pdvCarrinho.map((it, idx) => {
+    const sub = it.quantity * it.unit_price;
+    qtd += it.quantity; tot += sub;
+    return `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #F1F5F9">
+      <span>${it.quantity}x ${it.description}</span>
+      <span>R$ ${sub.toFixed(2).replace('.', ',')} <button type="button" onclick="pdvCarrinho.splice(${idx},1);pdvRender()" style="border:none;background:none;color:#DC2626;cursor:pointer">✕</button></span>
+    </div>`;
+  }).join('');
+  inp.value = JSON.stringify(pdvCarrinho);
+  qtdEl.textContent = String(qtd);
+  totEl.textContent = 'R$ ' + tot.toFixed(2).replace('.', ',');
+}
+function pdvAdicionar(it){
+  const ex = pdvCarrinho.find(x => x.item_id === it.id);
+  if (ex) ex.quantity += 1;
+  else pdvCarrinho.push({item_id: it.id, code: it.code, description: it.name, quantity: 1, unit_price: it.price});
+  pdvRender();
+}
+</script>
+{% endblock %}

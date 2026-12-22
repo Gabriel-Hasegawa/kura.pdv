@@ -1,0 +1,75 @@
+{% extends 'base_app.html' %}
+{% block titulo %}Pedidos de Venda{% endblock %}
+{% block conteudo %}
+<h1 style="margin-top:0">Pedidos de Venda</h1>
+
+<form method="get" action="/pedidos" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
+  <div class="campo" style="margin:0"><label for="f-codigo">Código específico</label><input id="f-codigo" name="codigo" value="{{ filtro_codigo }}"></div>
+  <div class="campo" style="margin:0"><label for="f-nome">Nome do cliente</label><input id="f-nome" name="nome" value="{{ filtro_nome }}"></div>
+  <div class="campo" style="margin:0"><label for="f-data">Data</label><input id="f-data" name="data" type="date" value="{{ filtro_data }}"></div>
+  <button class="btn" type="submit">Filtrar</button>
+</form>
+
+<div class="card">
+  <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+    <thead>
+      <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
+        <th style="padding:8px">ID da venda</th>
+        <th style="padding:8px">Nome do cliente</th>
+        <th style="padding:8px">Data</th>
+        <th style="padding:8px">Valor</th>
+        <th style="padding:8px">Tags de Lançamento</th>
+        <th style="padding:8px;text-align:right">⋮</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for o in pedidos %}
+        <tr style="border-bottom:1px solid #F1F5F9">
+          <td style="padding:8px"><strong>#{{ o.id }}</strong> · <code>{{ o.code }}</code></td>
+          <td style="padding:8px">{{ o.customer_name }}</td>
+          <td style="padding:8px">{{ o.created_at }}</td>
+          <td style="padding:8px"><strong style="font-size:1.05rem">{{ o.total_amount|moeda }}</strong></td>
+          <td style="padding:8px;display:flex;gap:4px;flex-wrap:wrap">
+            {% if o.origin == 'POS_COUNTER' %}<span class="badge badge-receber">Frente de Caixa</span>{% endif %}
+            {% if o.financial_status == 'LAUNCHED' %}<span class="badge badge-pago">Contas lançadas</span>{% endif %}
+            {% if o.stock_status == 'LAUNCHED' %}<span class="badge badge-pago">Estoque lançado</span>{% endif %}
+            {% if o.status == 'FINALIZED' %}<span class="badge badge-pago">Finalizado</span>
+            {% elif o.status == 'CANCELED' %}<span class="badge badge-atrasado">Cancelado</span>
+            {% else %}<span class="badge badge-receber">Em aberto</span>{% endif %}
+          </td>
+          <td style="padding:8px;text-align:right">
+            <details style="display:inline-block;position:relative">
+              <summary class="btn outline" style="padding:4px 10px;list-style:none;cursor:pointer" aria-label="Ações do pedido">⋮</summary>
+              <div class="card" style="position:absolute;right:0;z-index:20;min-width:190px;padding:8px;text-align:left;display:flex;flex-direction:column;gap:4px">
+                <form method="post" action="/pedidos/{{ o.id }}/lancar-contas">
+                  <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+                  <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem" type="submit">1. Lançar contas</button>
+                </form>
+                <form method="post" action="/pedidos/{{ o.id }}/lancar-estoque">
+                  <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+                  <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem" type="submit">2. Lançar estoque</button>
+                </form>
+                <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem;opacity:.5" type="button" disabled title="Desativado neste protótipo">3. Gerar NF (em breve)</button>
+                <form method="post" action="/pedidos/{{ o.id }}/finalizar">
+                  <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+                  <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem" type="submit">4. Finalizar</button>
+                </form>
+                <form method="post" action="/pedidos/{{ o.id }}/cancelar">
+                  <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+                  <button class="btn outline" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem;color:#DC2626" type="submit">5. Cancelar</button>
+                </form>
+                {% if o.status in ('FINALIZED', 'CANCELED') %}
+                  <form method="post" action="/pedidos/{{ o.id }}/reabrir">
+                    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+                    <button class="btn sec" style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem" type="submit">6. Em aberto</button>
+                  </form>
+                {% endif %}
+              </div>
+            </details>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

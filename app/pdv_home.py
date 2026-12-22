@@ -38,21 +38,7 @@ def transparencia_modulos(request: Request):
     )
 
 
-# Endpoints de verificação de trava checkModuleAccess (base para Sprints 5-6)
-@r.get('/propostas', response_class=HTMLResponse)
-def propostas_guard(request: Request):
-    u = W.exige(request, 'acessar_pdv')
-    W.check_module_access(request, 'proposta_comercial', u)
-    return HTMLResponse('<h1>Proposta Comercial</h1>')
-
-
-@r.get('/frente-caixa', response_class=HTMLResponse)
-def frente_caixa_guard(request: Request):
-    u = W.exige(request, 'acessar_pdv')
-    W.check_module_access(request, 'frente_caixa', u)
-    return HTMLResponse('<h1>Frente de Caixa</h1>')
-
-
+# Endpoints de verificação de trava checkModuleAccess (base para Sprint 6)
 @r.get('/contas', response_class=HTMLResponse)
 def contas_guard(request: Request):
     u = W.exige(request, 'acessar_pdv')

@@ -20,12 +20,28 @@ app.mount('/static', StaticFiles(directory=str(Path(__file__).parent / 'static')
 
 app.include_router(auth_rotas.r)
 
-# Routers de PDV, Admin, Console, Suporte, Exclusão 2FA e Cadastros Base
-from . import pdv_home, admin_painel, console_kura, suporte, exclusao_2fa, clientes, catalogo_itens  # noqa: E402
+# Routers de PDV, Admin, Console, Suporte, Exclusão 2FA e Fluxo Comercial
+from . import (  # noqa: E402
+    pdv_home,
+    admin_painel,
+    console_kura,
+    suporte,
+    exclusao_2fa,
+    clientes,
+    catalogo_itens,
+    propostas,
+    frente_caixa,
+    pedidos_venda,
+    estoque,
+)
 
 app.include_router(pdv_home.r)
 app.include_router(clientes.r)
 app.include_router(catalogo_itens.r)
+app.include_router(propostas.r)
+app.include_router(frente_caixa.r)
+app.include_router(pedidos_venda.r)
+app.include_router(estoque.r)
 app.include_router(admin_painel.r)
 app.include_router(console_kura.r)
 app.include_router(suporte.r)
