@@ -370,7 +370,232 @@
     if (inpDesc) inpDesc.addEventListener('input', recalcularTotais);
     if (inpDesp) inpDesp.addEventListener('input', recalcularTotais);
 
-    // Inicia com 1 linha pronta (igual ao Bling)
+    // 3. Grade de Pagamentos Mistos estilo Bling (À vista, Depósito, Duplicata)
+    // Usa data e fuso horário local do navegador!
+    const payBox = root.querySelector('[data-parcelas-box]');
+    const btnAddPay = root.querySelector('[data-add-parcela]');
+    const hiddenPay = root.querySelector('[data-parcelas-json]');
+    const payStatus = root.querySelector('[data-pay-status]');
+    const parcelas = [];
+    let totalAtual = 0;
+
+    function hojeLocalISO(offsetDias = 0) {
+      const d = new Date();
+      d.setHours(12, 0, 0, 0);
+      d.setDate(d.getDate() + Number(offsetDias || 0));
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function diffDiasHoje(isoStr) {
+      if (!isoStr) return 0;
+      const hoje = new Date();
+      hoje.setHours(12, 0, 0, 0);
+      const [y, m, d] = isoStr.split('-').map(Number);
+      const alvo = new Date(y, (m || 1) - 1, d || 1, 12, 0, 0, 0);
+      return Math.round((alvo - hoje) / 86400000);
+    }
+
+    function dividirComPrimeiroCentavo() {
+      if (!parcelas.length) return;
+      const totalCent = Math.round(totalAtual * 100);
+      const travadas = parcelas.filter((p) => p.is_locked_manual);
+      const livres = parcelas.filter((p) => !p.is_locked_manual);
+      const somaTravCent = travadas.reduce((acc, p) => acc + Math.round(Number(p.amount || 0) * 100), 0);
+      if (livres.length) {
+        const restCent = Math.max(0, totalCent - somaTravCent);
+        const base = Math.floor(restCent / livres.length);
+        const resto = restCent - base * livres.length;
+        let primeiro = true;
+        for (const p of parcelas) {
+          if (!p.is_locked_manual) {
+            const c = primeiro ? base + resto : base;
+            primeiro = false;
+            p.amount = c / 100;
+          }
+        }
+      }
+    }
+
+    function sincronizarPayHidden() {
+      if (hiddenPay) {
+        hiddenPay.value = JSON.stringify(parcelas.map((p) => ({
+          days: p.days,
+          due_date: p.due_date,
+          amount: Number(p.amount || 0).toFixed(2),
+          payment_method: p.payment_method,
+          notes: p.notes || '',
+          is_locked_manual: !!p.is_locked_manual,
+        })));
+      }
+      if (payStatus) {
+        if (!parcelas.length) {
+          payStatus.textContent = 'Sem pagamento definido';
+          payStatus.style.color = '#64748B';
+          return;
+        }
+        const soma = round2(parcelas.reduce((a, p) => a + Number(p.amount || 0), 0));
+        const diff = round2(totalAtual - soma);
+        if (Math.abs(diff) < 0.005 && totalAtual > 0) {
+          payStatus.textContent = `✓ Soma dos pagamentos bate exatamente (R$ ${fmtBRL(soma)})`;
+          payStatus.style.color = '#166534';
+        } else {
+          payStatus.textContent = `⚠ Soma R$ ${fmtBRL(soma)} difere do total R$ ${fmtBRL(totalAtual)} (diferença: R$ ${fmtBRL(diff)})`;
+          payStatus.style.color = '#DC2626';
+        }
+      }
+    }
+
+    function renderParcelas() {
+      if (!payBox) return;
+      payBox.innerHTML = '';
+      parcelas.forEach((p, idx) => {
+        const row = document.createElement('div');
+        row.className = 'pay-row';
+        row.innerHTML = `
+          <div class="bling-idx">${idx + 1}</div>
+          <input type="number" class="bling-cell first" data-p="days" value="${p.days}">
+          <input type="date" class="bling-cell" data-p="date" value="${p.due_date}">
+          <input type="text" class="bling-cell" data-p="amt" inputmode="decimal" value="${fmtBRL(p.amount)}">
+          <select class="bling-cell" data-p="forma">
+            <option value="CASH"${p.payment_method === 'CASH' ? ' selected' : ''}>À vista</option>
+            <option value="DEPOSIT"${p.payment_method === 'DEPOSIT' ? ' selected' : ''}>Depósito</option>
+            <option value="DUPLICATE"${p.payment_method === 'DUPLICATE' ? ' selected' : ''}>Duplicata</option>
+          </select>
+          <input type="text" class="bling-cell" data-p="notes" value="${String(p.notes || '').replace(/"/g, '&quot;')}" placeholder="Observação">
+          <button type="button" class="bling-del" title="Remover parcela">🗑</button>
+        `;
+        const elDays = row.querySelector('[data-p="days"]');
+        const elDate = row.querySelector('[data-p="date"]');
+        const elAmt = row.querySelector('[data-p="amt"]');
+        const elForma = row.querySelector('[data-p="forma"]');
+        const elNotes = row.querySelector('[data-p="notes"]');
+        const elDel = row.querySelector('.bling-del');
+
+        elDays.addEventListener('input', () => {
+          p.days = Number(elDays.value || 0);
+          p.due_date = hojeLocalISO(p.days);
+          elDate.value = p.due_date;
+          sincronizarPayHidden();
+        });
+        elDate.addEventListener('change', () => {
+          p.due_date = elDate.value;
+          p.days = diffDiasHoje(p.due_date);
+          elDays.value = p.days;
+          sincronizarPayHidden();
+        });
+        elAmt.addEventListener('change', () => {
+          p.amount = Math.max(0, parseNum(elAmt.value));
+          p.is_locked_manual = true;
+          dividirComPrimeiroCentavo();
+          renderParcelas();
+        });
+        elForma.addEventListener('change', () => {
+          p.payment_method = elForma.value;
+          if (p.payment_method === 'CASH') {
+            p.days = 0;
+            p.due_date = hojeLocalISO(0);
+            elDays.value = 0;
+            elDate.value = p.due_date;
+          }
+          sincronizarPayHidden();
+        });
+        elNotes.addEventListener('input', () => {
+          p.notes = elNotes.value;
+          sincronizarPayHidden();
+        });
+        elDel.addEventListener('click', () => {
+          parcelas.splice(idx, 1);
+          parcelas.forEach((x) => { x.is_locked_manual = false; });
+          dividirComPrimeiroCentavo();
+          renderParcelas();
+        });
+        payBox.appendChild(row);
+      });
+      sincronizarPayHidden();
+    }
+
+    function adicionarParcela() {
+      const idx = parcelas.length;
+      const diasPadrao = idx === 0 ? 0 : idx * 30;
+      const formaPadrao = idx === 0 ? 'CASH' : 'DUPLICATE';
+      parcelas.forEach((x) => { x.is_locked_manual = false; });
+      parcelas.push({
+        days: diasPadrao,
+        due_date: hojeLocalISO(diasPadrao),
+        amount: 0,
+        payment_method: formaPadrao,
+        notes: '',
+        is_locked_manual: false,
+      });
+      dividirComPrimeiroCentavo();
+      renderParcelas();
+    }
+
+    if (btnAddPay) btnAddPay.addEventListener('click', adicionarParcela);
+
+    root.addEventListener('kura:total-alterado', (ev) => {
+      totalAtual = Number((ev.detail && ev.detail.totalVenda) || 0);
+      if (payBox && parcelas.length) {
+        dividirComPrimeiroCentavo();
+        renderParcelas();
+      }
+    });
+
+    // API para resetar (Novo) ou preencher (Editar) o modal
+    window.KuraGrades = window.KuraGrades || {};
+    window.KuraGrades[rootId] = {
+      resetar() {
+        if (cliId) cliId.value = '';
+        if (cliBusca) cliBusca.value = '';
+        if (inpDesc) inpDesc.value = '0,00';
+        if (inpDesp) inpDesp.value = '0,00';
+        linhas.length = 0;
+        parcelas.length = 0;
+        adicionarLinha(false);
+        if (payBox) adicionarParcela();
+      },
+      carregar(dados) {
+        if (cliId) cliId.value = dados.customer_id || '';
+        if (cliBusca) cliBusca.value = dados.customer_name || '';
+        if (inpDesc) inpDesc.value = fmtBRL(dados.discount_amount || 0);
+        if (inpDesp) inpDesp.value = fmtBRL(dados.other_expenses || 0);
+        linhas.length = 0;
+        (dados.itens || []).forEach((it) => {
+          linhas.push({
+            item_id: it.item_id,
+            code: it.code,
+            description: it.description,
+            quantity: Number(it.quantity || 1),
+            unit_price: Number(it.unit_price || 0),
+            total_price: Number(it.total_price || 0),
+          });
+        });
+        if (!linhas.length) linhas.push({ item_id: null, code: '', description: '', quantity: 1, unit_price: 0, total_price: 0 });
+        renderLinhas(false);
+        recalcularTotais();
+        if (payBox) {
+          parcelas.length = 0;
+          (dados.planned_payments || []).forEach((p) => {
+            parcelas.push({
+              days: Number(p.days || diffDiasHoje(p.due_date)),
+              due_date: p.due_date || hojeLocalISO(0),
+              amount: Number(p.amount || 0),
+              payment_method: p.payment_method || 'CASH',
+              notes: p.notes || '',
+              is_locked_manual: !!p.is_locked_manual,
+            });
+          });
+          if (!parcelas.length) adicionarParcela();
+          else renderParcelas();
+        }
+      },
+    };
+
+    // Inicia com 1 linha de item e (se aplicável) 1 parcela pronta
     adicionarLinha(false);
+    if (payBox) adicionarParcela();
   };
 })();

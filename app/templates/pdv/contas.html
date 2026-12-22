@@ -41,13 +41,16 @@
     <tbody>
       {% for c in contas %}
         <tr style="border-bottom:1px solid #F1F5F9;cursor:pointer" onclick="abrirHistoricoConta({{ c.id }})">
-          <td style="padding:8px"><strong>{{ c.customer_name }}</strong> <small style="color:#64748B">({{ c.installment_number }}/{{ c.total_installments }})</small></td>
+          <td style="padding:8px">
+            <strong>{{ c.customer_name }}</strong>
+            <small style="color:#64748B">({{ c.installment_number }}/{{ c.total_installments }} · {{ c.forma_rotulo }})</small>
+          </td>
           <td style="padding:8px" onclick="event.stopPropagation()">
             <a href="/pedidos?codigo={{ c.order_code }}" style="font-weight:700">#{{ c.sales_order_id }} · {{ c.order_code }}</a>
           </td>
           <td style="padding:8px">
             <strong>{{ c.amount|moeda }}</strong>
-            {% if c.status == 'PARTIAL' %}<br><small style="color:#991B1B">Restante: {{ c.restante|moeda }}</small>{% endif %}
+            {% if c.restante > 0 and c.paid_amount > 0 %}<br><small style="color:#991B1B">Restante: {{ c.restante|moeda }}</small>{% endif %}
           </td>
           <td style="padding:8px"><span class="badge {{ c.situacao_classe }}">{{ c.situacao_rotulo }}</span></td>
           <td style="padding:8px">{{ c.due_date }}</td>
@@ -55,23 +58,25 @@
             {% if c.status != 'PAID' %}
               <details style="display:inline-block;position:relative">
                 <summary class="btn outline" style="padding:4px 10px;list-style:none;cursor:pointer">⋮</summary>
-                <div class="card" style="position:absolute;right:0;z-index:20;min-width:170px;padding:8px;text-align:left;display:flex;flex-direction:column;gap:4px">
-                  <button
-                    type="button"
-                    class="btn outline"
-                    style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem"
-                    onclick="abrirBaixaParcial({{ c.id }}, '{{ c.order_code|e }}', '{{ c.amount|moeda }}', '{{ c.restante|moeda }}')"
-                  >Baixa parcial</button>
+                <div class="card" style="position:absolute;right:0;z-index:20;min-width:190px;padding:8px;text-align:left;display:flex;flex-direction:column;gap:4px">
+                  {% if c.payment_method != 'DEPOSIT' %}
+                    <button
+                      type="button"
+                      class="btn outline"
+                      style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem"
+                      onclick="abrirBaixaParcial({{ c.id }}, '{{ c.order_code|e }}', '{{ c.amount|moeda }}', '{{ c.restante|moeda }}')"
+                    >Recebimento parcial</button>
+                  {% endif %}
                   <button
                     type="button"
                     class="btn sec"
                     style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem"
                     onclick="abrirBaixaTotal({{ c.id }}, {{ c.sales_order_id }}, '{{ c.order_code|e }}', '{{ c.restante|moeda }}')"
-                  >Baixa total</button>
+                  >Recebimento integral</button>
                 </div>
               </details>
             {% else %}
-              <small style="color:#166534;font-weight:600">Quitada</small>
+              <small style="color:#166534;font-weight:600">Aprovado</small>
             {% endif %}
           </td>
         </tr>
@@ -135,14 +140,18 @@ async function abrirHistoricoConta(id){
   try {
     const res = await fetch(`/contas/${id}/pagamentos`, { credentials: 'same-origin' });
     const data = await res.json();
-    resumo.textContent = `Pedido #${data.conta.sales_order_id} (${data.conta.order_code}) · ${data.conta.customer_name} · Vencimento: ${data.conta.due_date}`;
+    resumo.textContent = `Pedido #${data.conta.sales_order_id} (${data.conta.order_code}) · ${data.conta.customer_name} · Forma: ${data.conta.forma_rotulo} · Limite: ${data.conta.due_date}`;
+    const linhas = [
+      `<li><strong>Entrada (lançamento da conta):</strong> <code>${data.conta.launched_at}</code> — Valor: R$ ${data.conta.amount}</li>`
+    ];
     if (!data.pagamentos.length){
-      lista.innerHTML = '<p style="color:#64748B">Nenhum pagamento registrado até o momento.</p>';
+      linhas.push('<li style="color:#64748B">Nenhum recebimento registrado até o momento.</li>');
     } else {
-      lista.innerHTML = '<ul style="padding-left:18px">' + data.pagamentos.map(
-        p => `<li><strong>R$ ${p.paid_value}</strong> em <code>${p.payment_date}</code> (${p.registered_by})</li>`
-      ).join('') + '</ul>';
+      data.pagamentos.forEach((p, idx) => {
+        linhas.push(`<li><strong>Recebimento #${idx + 1}:</strong> R$ ${p.paid_value} em <code>${p.payment_date}</code> (${p.registered_by || 'Sistema'})</li>`);
+      });
     }
+    lista.innerHTML = '<ul style="padding-left:18px;display:flex;flex-direction:column;gap:6px">' + linhas.join('') + '</ul>';
   } catch (_e) {
     resumo.textContent = 'Erro ao carregar histórico de pagamentos.';
   }

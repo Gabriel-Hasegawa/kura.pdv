@@ -14,11 +14,91 @@ import json
 import secrets
 from datetime import date
 from decimal import Decimal
-from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from psycopg.types.json import Jsonb
 from . import clientes as CLI, config, db, financeiro_motor as FM, propostas as PRP, web as W
 
 r = APIRouter(prefix='/_pdv/pedidos')
+
+
+def _parse_parcelas_planejadas(parcelas_json: str) -> list[dict]:
+    if not (parcelas_json or '').strip():
+        return []
+    try:
+        arr = json.loads(parcelas_json)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(arr, list):
+        return []
+    out = []
+    for p in arr:
+        if not isinstance(p, dict):
+            continue
+        out.append({
+            'days': int(p.get('days', 0) or 0),
+            'due_date': str(p.get('due_date') or config.hoje().isoformat())[:10],
+            'amount': str(FM.q2(PRP._moeda_br_para_str(str(p.get('amount', '0'))))),
+            'payment_method': str(p.get('payment_method') or 'CASH').strip().upper(),
+            'notes': str(p.get('notes') or '').strip()[:250],
+            'is_locked_manual': bool(p.get('is_locked_manual', False)),
+        })
+    return out
+
+
+def _gravar_contas_do_pedido(banco: str, ped: dict, user_id: int, parcelas_validas: list[dict]) -> int:
+    """Grava cada parcela validada em accounts_receivable respeitando as regras de À vista, Depósito e Duplicata."""
+    hoje = config.hoje()
+    for p in parcelas_validas:
+        forma = p['payment_method']
+        due = p['due_date']
+        if isinstance(due, str):
+            due = date.fromisoformat(due[:10])
+        amt = FM.q2(p['amount'])
+
+        if forma == 'CASH':
+            status_conta = 'PAID'
+            paid_val = amt
+        elif forma == 'DEPOSIT':
+            if due <= hoje:
+                status_conta = 'PAID'
+                paid_val = amt
+            else:
+                status_conta = 'TO_RECEIVE'
+                paid_val = Decimal('0.00')
+        else:  # DUPLICATE
+            status_conta = 'OVERDUE' if due < hoje else 'TO_RECEIVE'
+            paid_val = Decimal('0.00')
+
+        acc = db.exe(
+            banco,
+            'INSERT INTO accounts_receivable '
+            '(sales_order_id, customer_id, installment_number, total_installments, '
+            ' due_date, amount, paid_amount, status, is_locked_manual, payment_method, notes) '
+            'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id',
+            (
+                ped['id'],
+                ped['customer_id'],
+                p['installment_number'],
+                p['total_installments'],
+                due,
+                amt,
+                paid_val,
+                status_conta,
+                bool(p.get('is_locked_manual', False)),
+                forma,
+                p.get('notes') or '',
+            ),
+        )
+        if status_conta == 'PAID' and acc:
+            db.exe(
+                banco,
+                'INSERT INTO account_payments '
+                '(account_id, paid_value, payment_method, registered_by_user_id) '
+                'VALUES (%s, %s, %s, %s)',
+                (acc['id'], amt, forma, user_id),
+            )
+    return len(parcelas_validas)
 
 
 @r.get('', response_class=HTMLResponse)
@@ -91,8 +171,12 @@ async def criar_pedido(request: Request):
             return W.ir('/pedidos', 'Cliente padrão "Consumidor Final" não encontrado.', request)
         cid = cf['id']
 
+    parcelas_planejadas = _parse_parcelas_planejadas(f.get('parcelas_json', ''))
     payment_type = f.get('payment_type', '').strip().upper() or None
-    if payment_type is not None and payment_type not in ('CASH', 'INSTALLMENT', 'DUPLICATE'):
+    if parcelas_planejadas:
+        formas = {p['payment_method'] for p in parcelas_planejadas}
+        payment_type = next(iter(formas)) if len(formas) == 1 else 'MIXED'
+    if payment_type is not None and payment_type not in ('CASH', 'DEPOSIT', 'INSTALLMENT', 'DUPLICATE', 'MIXED'):
         return W.ir('/pedidos', 'Forma de pagamento inválida.', request)
 
     try:
@@ -113,9 +197,9 @@ async def criar_pedido(request: Request):
         banco,
         'INSERT INTO sales_orders '
         '(code, origin, proposal_id, customer_id, user_id, public_description, internal_notes, '
-        ' payment_type, discount_amount, other_expenses, items_total, total_amount, '
+        ' payment_type, planned_payments, discount_amount, other_expenses, items_total, total_amount, '
         ' status, financial_status, stock_status, fiscal_status) '
-        'VALUES (%s, %s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id, code',
+        'VALUES (%s, %s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id, code',
         (
             code,
             'DIRECT',
@@ -124,6 +208,7 @@ async def criar_pedido(request: Request):
             f.get('public_description', '').strip(),
             f.get('internal_notes', '').strip(),
             payment_type,
+            Jsonb(parcelas_planejadas),
             totais.descontos,
             totais.outras_despesas,
             totais.total_itens,
@@ -187,43 +272,140 @@ async def criar_pedido(request: Request):
             db.exe(banco, "UPDATE sales_orders SET stock_status = 'LAUNCHED' WHERE id = %s", (ped['id'],))
             msgs.append('Estoque lançado.')
 
-    # Lançamento imediato de contas (se marcado no modal)
+    # Lançamento imediato de contas (se marcado no modal) — exige soma exata igual ao total do pedido!
     if f.get('lancar_contas_agora') == '1':
-        if not payment_type:
-            msgs.append('Contas não lançadas: selecione uma forma de pagamento.')
-        else:
-            num_parc = int(f.get('num_parcelas', '1') or '1')
-            parcelas = FM.gerar_parcelas(totais.total_venda, payment_type, num_parc, data_base=config.hoje())
-            for p in parcelas:
-                is_cash = payment_type == 'CASH'
-                acc = db.exe(
-                    banco,
-                    'INSERT INTO accounts_receivable '
-                    '(sales_order_id, customer_id, installment_number, total_installments, '
-                    ' due_date, amount, paid_amount, status, is_locked_manual) '
-                    'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, FALSE) RETURNING id',
-                    (
-                        ped['id'], cid, p['installment_number'], len(parcelas),
-                        p['due_date'], p['amount'], p['amount'] if is_cash else Decimal('0.00'),
-                        'PAID' if is_cash else 'TO_RECEIVE',
-                    ),
-                )
-                if is_cash and acc:
-                    db.exe(
-                        banco,
-                        'INSERT INTO account_payments (account_id, paid_value, payment_method, registered_by_user_id) '
-                        'VALUES (%s, %s, %s, %s)',
-                        (acc['id'], p['amount'], 'CASH', u['id']),
-                    )
+        try:
+            parcelas_validas = FM.validar_pagamentos_mistos(totais.total_venda, parcelas_planejadas)
+            ped_ctx = {'id': ped['id'], 'customer_id': cid}
+            qtd_contas = _gravar_contas_do_pedido(banco, ped_ctx, u['id'], parcelas_validas)
             db.exe(banco, "UPDATE sales_orders SET financial_status = 'LAUNCHED' WHERE id = %s", (ped['id'],))
-            msgs.append(f'Contas lançadas ({len(parcelas)} parcela(s)).')
+            msgs.append(f'Contas lançadas ({qtd_contas} conta(s)).')
+        except ValueError as e:
+            msgs.append(str(e))
 
     return W.ir('/pedidos', ' '.join(msgs), request)
 
 
+@r.get('/{oid}/dados')
+def obter_dados_pedido(request: Request, oid: int):
+    """Retorna os dados completos do pedido em JSON para preencher o modal de edição."""
+    u = W.exige(request, 'acessar_pdv')
+    banco = request.state.instancia['banco']
+    ped = db.um(
+        banco,
+        'SELECT o.*, c.name AS customer_name FROM sales_orders o '
+        'JOIN customers c ON c.id = o.customer_id WHERE o.id = %s AND o.deleted_at IS NULL',
+        (oid,),
+    )
+    if not ped:
+        raise HTTPException(404, 'Pedido de Venda não encontrado.')
+    itens = db.todos(
+        banco,
+        'SELECT item_id, item_type, description, code, quantity, unit_price, total_price '
+        'FROM sales_order_items WHERE sales_order_id = %s ORDER BY id',
+        (oid,),
+    )
+    return JSONResponse({
+        'id': ped['id'],
+        'code': ped['code'],
+        'customer_id': ped['customer_id'],
+        'customer_name': ped['customer_name'],
+        'public_description': ped.get('public_description') or '',
+        'internal_notes': ped.get('internal_notes') or '',
+        'discount_amount': float(ped.get('discount_amount') or 0),
+        'other_expenses': float(ped.get('other_expenses') or 0),
+        'payment_type': ped.get('payment_type') or '',
+        'planned_payments': ped.get('planned_payments') or [],
+        'status': ped['status'],
+        'financial_status': ped['financial_status'],
+        'stock_status': ped['stock_status'],
+        'itens': [
+            {
+                'item_id': i['item_id'],
+                'item_type': i['item_type'],
+                'description': i['description'],
+                'code': i['code'],
+                'quantity': float(i['quantity']),
+                'unit_price': float(i['unit_price']),
+                'total_price': float(i['total_price']),
+            }
+            for i in itens
+        ],
+    })
+
+
+@r.post('/{oid}/editar')
+async def editar_pedido(request: Request, oid: int):
+    u = W.exige(request, 'acessar_pdv')
+    f = await W.ler_form(request)
+    banco = request.state.instancia['banco']
+
+    ped = db.um(banco, 'SELECT * FROM sales_orders WHERE id = %s AND deleted_at IS NULL', (oid,))
+    if not ped or ped['status'] != 'OPEN':
+        return W.ir('/pedidos', 'Apenas pedidos em aberto podem ser editados.', request)
+
+    cid_raw = f.get('customer_id', '').strip()
+    cid = int(cid_raw) if cid_raw.isdigit() else ped['customer_id']
+    parcelas_planejadas = _parse_parcelas_planejadas(f.get('parcelas_json', ''))
+    payment_type = ped.get('payment_type')
+    if parcelas_planejadas:
+        formas = {p['payment_method'] for p in parcelas_planejadas}
+        payment_type = next(iter(formas)) if len(formas) == 1 else 'MIXED'
+
+    try:
+        itens = PRP._parse_itens_form(banco, f.get('itens_json', '[]'))
+        totais = FM.calcular_totais(
+            itens,
+            descontos=PRP._moeda_br_para_str(f.get('discount_amount', '0')),
+            outras_despesas=PRP._moeda_br_para_str(f.get('other_expenses', '0')),
+        )
+    except ValueError as e:
+        return W.ir('/pedidos', str(e), request)
+
+    db.exe(
+        banco,
+        'UPDATE sales_orders SET customer_id = %s, public_description = %s, internal_notes = %s, '
+        'payment_type = %s, planned_payments = %s, discount_amount = %s, other_expenses = %s, '
+        'items_total = %s, total_amount = %s WHERE id = %s',
+        (
+            cid,
+            f.get('public_description', '').strip(),
+            f.get('internal_notes', '').strip(),
+            payment_type,
+            Jsonb(parcelas_planejadas),
+            totais.descontos,
+            totais.outras_despesas,
+            totais.total_itens,
+            totais.total_venda,
+            oid,
+        ),
+    )
+    db.exe(banco, 'DELETE FROM sales_order_items WHERE sales_order_id = %s', (oid,))
+    for it in itens:
+        db.exe(
+            banco,
+            'INSERT INTO sales_order_items '
+            '(sales_order_id, item_id, item_type, description, code, quantity, unit_price, total_price) '
+            'VALUES (%s, %s, %s, %s, %s, %s, %s, %s)',
+            (
+                oid, it['item_id'], it['item_type'], it['description'], it['code'],
+                it['quantity'], it['unit_price'], it['total_price'],
+            ),
+        )
+    W.auditar(
+        request,
+        action='UPDATE_SALES_ORDER',
+        target_table='sales_orders',
+        target_id=oid,
+        requested_by_user_id=u['id'],
+        details={'code': ped['code'], 'total_amount': str(totais.total_venda)},
+    )
+    return W.ir('/pedidos', f"Pedido de Venda {ped['code']} atualizado.", request)
+
+
 @r.post('/{oid}/lancar-contas')
 async def lancar_contas(request: Request, oid: int):
-    """Opção 1 do dropdown: gera lançamentos em Contas (exige forma de pagamento / parcelas definidas)."""
+    """Opção 1 do dropdown: gera lançamentos em Contas exigindo soma EXATA igual ao total do pedido."""
     u = W.exige(request, 'acessar_pdv')
     f = await W.ler_form(request)
     inst = request.state.instancia
@@ -237,63 +419,47 @@ async def lancar_contas(request: Request, oid: int):
     if ped['financial_status'] == 'LAUNCHED':
         return W.ir('/pedidos', f"Contas do pedido {ped['code']} já foram lançadas.", request)
 
+    # Prioridade 1: parcelas mistas enviadas ou salvas em planned_payments
+    parcelas_raw = _parse_parcelas_planejadas(f.get('parcelas_json', '')) or list(ped.get('planned_payments') or [])
+    if parcelas_raw:
+        try:
+            parcelas_validas = FM.validar_pagamentos_mistos(ped['total_amount'], parcelas_raw)
+        except ValueError as e:
+            return W.ir('/pedidos', str(e), request)
+        formas = {p['payment_method'] for p in parcelas_validas}
+        ptype = next(iter(formas)) if len(formas) == 1 else 'MIXED'
+        qtd = _gravar_contas_do_pedido(banco, ped, u['id'], parcelas_validas)
+        db.exe(
+            banco,
+            "UPDATE sales_orders SET payment_type = %s, financial_status = 'LAUNCHED' WHERE id = %s",
+            (ptype, oid),
+        )
+        W.auditar(
+            request,
+            action='LAUNCH_ACCOUNTS',
+            target_table='sales_orders',
+            target_id=oid,
+            requested_by_user_id=u['id'],
+            details={'payment_type': ptype, 'installments': qtd},
+        )
+        return W.ir('/pedidos', f"Contas do pedido {ped['code']} lançadas ({qtd} conta(s)).", request)
+
+    # Fallback (ex.: venda rápida da Frente de Caixa com payment_type='CASH')
     payment_type = (f.get('payment_type', '').strip().upper() or ped.get('payment_type') or '')
-    if payment_type not in ('CASH', 'INSTALLMENT', 'DUPLICATE'):
+    if payment_type not in ('CASH', 'DEPOSIT', 'INSTALLMENT', 'DUPLICATE'):
         return W.ir(
             '/pedidos',
-            'Defina a forma de pagamento (À vista, Parcelado ou Duplicata) e as parcelas antes de lançar contas.',
+            'Edite o pedido e configure os métodos de pagamento (À vista, Depósito ou Duplicata) somando o valor integral antes de lançar contas.',
             request,
         )
 
+    forma_mista = 'DUPLICATE' if payment_type == 'INSTALLMENT' else payment_type
     num_parcelas = int(f.get('num_parcelas', '1') or '1')
-    parcelas_raw = f.get('parcelas_json', '').strip()
-    try:
-        if parcelas_raw:
-            parcelas_in = json.loads(parcelas_raw)
-            parcelas = FM.recalcular_parcelas(ped['total_amount'], parcelas_in)
-        else:
-            parcelas = FM.gerar_parcelas(ped['total_amount'], payment_type, num_parcelas, data_base=config.hoje())
-    except (ValueError, json.JSONDecodeError) as e:
-        return W.ir('/pedidos', f'Erro nas parcelas financeiras: {e}', request)
-
-    if not parcelas:
-        return W.ir('/pedidos', 'Nenhuma parcela definida para lançar contas.', request)
-
-    for idx, p in enumerate(parcelas, start=1):
-        due = p['due_date']
-        if isinstance(due, str):
-            due = date.fromisoformat(due[:10])
-        amt = FM.q2(p['amount'])
-        is_cash = payment_type == 'CASH'
-        status_conta = 'PAID' if is_cash else 'TO_RECEIVE'
-        paid_val = amt if is_cash else Decimal('0.00')
-
-        acc = db.exe(
-            banco,
-            'INSERT INTO accounts_receivable '
-            '(sales_order_id, customer_id, installment_number, total_installments, '
-            ' due_date, amount, paid_amount, status, is_locked_manual) '
-            'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id',
-            (
-                ped['id'],
-                ped['customer_id'],
-                int(p.get('installment_number', idx)),
-                len(parcelas),
-                due,
-                amt,
-                paid_val,
-                status_conta,
-                bool(p.get('is_locked_manual', False)),
-            ),
-        )
-        if is_cash and acc:
-            db.exe(
-                banco,
-                'INSERT INTO account_payments '
-                '(account_id, paid_value, payment_method, registered_by_user_id) '
-                'VALUES (%s, %s, %s, %s)',
-                (acc['id'], amt, 'CASH', u['id']),
-            )
+    parcelas = FM.gerar_parcelas(ped['total_amount'], payment_type, num_parcelas, data_base=config.hoje())
+    for p in parcelas:
+        p['payment_method'] = forma_mista
+        p['notes'] = ''
+    qtd = _gravar_contas_do_pedido(banco, ped, u['id'], parcelas)
 
     db.exe(
         banco,
@@ -306,9 +472,9 @@ async def lancar_contas(request: Request, oid: int):
         target_table='sales_orders',
         target_id=oid,
         requested_by_user_id=u['id'],
-        details={'payment_type': payment_type, 'installments': len(parcelas)},
+        details={'payment_type': payment_type, 'installments': qtd},
     )
-    return W.ir('/pedidos', f"Contas do pedido {ped['code']} lançadas ({len(parcelas)} parcela(s)).", request)
+    return W.ir('/pedidos', f"Contas do pedido {ped['code']} lançadas ({qtd} parcela(s)).", request)
 
 
 @r.post('/{oid}/lancar-estoque')

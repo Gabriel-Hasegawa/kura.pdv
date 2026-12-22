@@ -235,3 +235,61 @@ async def criar_item(request: Request):
     if alerta:
         msg = f'{msg} {alerta}'
     return W.ir('/itens', msg, request)
+
+
+@r.post('/{iid}/editar')
+async def editar_item(request: Request, iid: int):
+    u = W.exige(request, 'acessar_pdv')
+    W.check_module_access(request, 'produtos_estoque', u)
+    f = await W.ler_form(request)
+    inst = request.state.instancia
+
+    atual = db.um(inst['banco'], 'SELECT id, code FROM catalog_items WHERE id = %s AND deleted_at IS NULL', (iid,))
+    if not atual:
+        return W.ir('/itens', 'Item não encontrado.', request)
+
+    item_type = f.get('type', 'PRODUCT').upper()
+    if item_type not in ('PRODUCT', 'SERVICE'):
+        return W.ir('/itens', 'Tipo inválido.', request)
+    name = f.get('name', '').strip()
+    if not name:
+        return W.ir('/itens', 'Informe o nome do produto ou serviço.', request)
+    sale_price = _dec(f.get('sale_price', '0'))
+    if sale_price < 0:
+        return W.ir('/itens', 'O preço de venda não pode ser negativo.', request)
+    cost_raw = f.get('cost_price', '').strip()
+    cost_price = _dec(cost_raw) if cost_raw else None
+    stock_quantity = _dec(f.get('stock_quantity', '0')) if item_type == 'PRODUCT' else Decimal('0')
+    code = (f.get('code', '').strip().upper() or atual['code'])[:50]
+    gtin = ''.join(c for c in f.get('gtin', '') if c.isdigit())[:32] if item_type == 'PRODUCT' else ''
+
+    ncm = f.get('ncm', '').strip()[:10] if item_type == 'PRODUCT' else ''
+    cest = f.get('cest', '').strip()[:10] if item_type == 'PRODUCT' else ''
+    cfop = f.get('cfop', '').strip()[:10] if item_type == 'PRODUCT' else ''
+    origin = f.get('origin', '').strip()[:5] if item_type == 'PRODUCT' else ''
+    lc116 = f.get('service_code_lc116', '').strip()[:15] if item_type == 'SERVICE' else ''
+    cnae = f.get('cnae', '').strip()[:15] if item_type == 'SERVICE' else ''
+    iss_raw = f.get('iss_rate', '').strip() if item_type == 'SERVICE' else ''
+    iss_rate = _dec(iss_raw) if iss_raw else None
+
+    db.exe(
+        inst['banco'],
+        'UPDATE catalog_items SET code = %s, gtin = %s, type = %s, name = %s, sale_price = %s, '
+        'cost_price = %s, stock_quantity = %s, ncm = %s, cest = %s, cfop = %s, origin = %s, '
+        'service_code_lc116 = %s, cnae = %s, iss_rate = %s '
+        'WHERE id = %s AND deleted_at IS NULL',
+        (
+            code, gtin or None, item_type, name[:180], sale_price, cost_price, stock_quantity,
+            ncm or None, cest or None, cfop or None, origin or None,
+            lc116 or None, cnae or None, iss_rate, iid,
+        ),
+    )
+    W.auditar(
+        request,
+        action='UPDATE_CATALOG_ITEM',
+        target_table='catalog_items',
+        target_id=iid,
+        requested_by_user_id=u['id'],
+        details={'code': code, 'name': name[:180]},
+    )
+    return W.ir('/itens', f'Item {name} atualizado com sucesso.', request)

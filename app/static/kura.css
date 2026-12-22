@@ -137,6 +137,15 @@ dialog.kura-modal-xl{max-width:1080px;width:96%}
   display:grid;grid-template-columns:34px 2.4fr 110px 90px 115px 115px 40px;
   align-items:stretch;margin-bottom:8px;
 }
+/* Grade de Pagamentos / Parcelas estilo Bling */
+.pay-head{
+  display:grid;grid-template-columns:34px 74px 145px 120px 150px 1.4fr 40px;gap:0;
+  font-size:.8rem;font-weight:600;color:#475569;padding:0 0 6px;
+}
+.pay-row{
+  display:grid;grid-template-columns:34px 74px 145px 120px 150px 1.4fr 40px;
+  align-items:stretch;margin-bottom:8px;
+}
 .bling-idx{
   background:#CBD5E1;color:#FFFFFF;font-weight:700;font-size:.82rem;
   display:flex;align-items:center;justify-content:center;border-radius:8px;margin-right:6px;

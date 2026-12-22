@@ -11,12 +11,25 @@ from . import config, db
 
 
 def atualizar_parcelas_atrasadas(banco: str) -> int:
-    """Atualiza parcelas vencidas (due_date < hoje) para OVERDUE. Retorna quantidade atualizada."""
+    """Atualiza parcelas conforme o método:
+      - DEPOSIT com due_date <= hoje -> PAID (Aprovado automaticamente)
+      - DUPLICATE (e demais) com due_date < hoje -> OVERDUE (Atrasado)
+    """
     hoje = config.hoje()
+    try:
+        db.todos(
+            banco,
+            "UPDATE accounts_receivable SET paid_amount = amount, status = 'PAID' "
+            "WHERE status = 'TO_RECEIVE' AND payment_method = 'DEPOSIT' AND due_date <= %s RETURNING id",
+            (hoje,),
+        )
+    except Exception:
+        pass
     rows = db.todos(
         banco,
         "UPDATE accounts_receivable SET status = 'OVERDUE' "
-        "WHERE status = 'TO_RECEIVE' AND due_date < %s RETURNING id",
+        "WHERE status IN ('TO_RECEIVE', 'PARTIAL') AND coalesce(payment_method, 'DUPLICATE') <> 'DEPOSIT' "
+        "AND due_date < %s RETURNING id",
         (hoje,),
     )
     return len(rows)

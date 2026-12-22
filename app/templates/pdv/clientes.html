@@ -3,7 +3,7 @@
 {% block conteudo %}
 <div class="page-header">
   <h1>Clientes (PF e PJ)</h1>
-  <button type="button" class="btn-destaque" onclick="abrirModal('modal-novo-cliente')">+ Novo Cliente</button>
+  <button type="button" class="btn-destaque" onclick="abrirNovoCliente()">+ Novo Cliente</button>
 </div>
 
 <form method="get" action="/clientes" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
@@ -37,10 +37,16 @@
           </td>
           <td style="padding:8px">{{ c.document or '—' }}</td>
           <td style="padding:8px">{{ c.email or '' }} {% if c.phone %}<small>{{ c.phone }}</small>{% endif %}</td>
-          <td style="padding:8px">
+          <td style="padding:8px;display:flex;gap:6px;flex-wrap:wrap">
             {% if c.is_system_default %}
               <small style="color:#64748B">Protegido</small>
             {% else %}
+              <button
+                type="button"
+                class="btn outline"
+                style="padding:4px 10px;font-size:.8rem"
+                onclick="abrirEditarCliente({id:{{ c.id }}, code:'{{ (c.code or '')|e }}', person_type:'{{ (c.person_type or 'PF')|e }}', name:'{{ (c.name or '')|e }}', document:'{{ (c.document or '')|e }}', email:'{{ (c.email or '')|e }}', phone:'{{ (c.phone or '')|e }}'})"
+              >Editar</button>
               <button
                 type="button"
                 class="btn outline"
@@ -55,12 +61,12 @@
   </table>
 </div>
 
-<!-- Modal de Novo Cliente (apenas Nome é obrigatório; máscaras automáticas de CPF/CNPJ e Telefone) -->
+<!-- Modal de Novo / Editar Cliente -->
 <dialog id="modal-novo-cliente" class="kura-modal">
-  <form method="post" action="/clientes">
+  <form method="post" action="/clientes" id="form-cliente">
     <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
     <div class="modal-head">
-      <h2>Novo Cliente</h2>
+      <h2 id="titulo-modal-cliente">Novo Cliente</h2>
       <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-novo-cliente')">✕</button>
     </div>
     <div class="modal-body">
@@ -131,6 +137,29 @@
   tipo.addEventListener('change', aplicarMascaraDoc);
   doc.addEventListener('input', aplicarMascaraDoc);
   window.addEventListener('DOMContentLoaded', aplicarMascaraDoc);
+
+  window.abrirNovoCliente = function(){
+    const form = document.getElementById('form-cliente');
+    form.action = '/clientes';
+    form.reset();
+    document.getElementById('titulo-modal-cliente').textContent = 'Novo Cliente';
+    aplicarMascaraDoc();
+    abrirModal('modal-novo-cliente');
+  };
+
+  window.abrirEditarCliente = function(c){
+    const form = document.getElementById('form-cliente');
+    form.action = `/clientes/${c.id}/editar`;
+    document.getElementById('titulo-modal-cliente').textContent = `Editar Cliente — ${c.name}`;
+    document.getElementById('cli-person-type').value = c.person_type || 'PF';
+    document.getElementById('cli-code').value = c.code || '';
+    document.getElementById('cli-name').value = c.name || '';
+    document.getElementById('cli-document').value = c.document || '';
+    document.getElementById('cli-phone').value = c.phone || '';
+    document.getElementById('cli-email').value = c.email || '';
+    aplicarMascaraDoc();
+    abrirModal('modal-novo-cliente');
+  };
 })();
 </script>
 {% endblock %}

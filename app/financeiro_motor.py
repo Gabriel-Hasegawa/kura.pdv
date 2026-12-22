@@ -114,7 +114,7 @@ def gerar_parcelas(
     total = q2(total_venda)
     if total < Decimal('0.00'):
         raise ValueError('Total da venda inválido para geração de parcelas.')
-    if payment_type not in ('CASH', 'INSTALLMENT', 'DUPLICATE'):
+    if payment_type not in ('CASH', 'DEPOSIT', 'INSTALLMENT', 'DUPLICATE'):
         raise ValueError(f'Forma de pagamento inválida: {payment_type!r}')
 
     base = data_base or date.today()
@@ -191,3 +191,91 @@ def recalcular_parcelas(total_venda: Decimal | str | float, parcelas: list[dict]
         resultado.append(copia)
 
     return resultado
+
+
+FORMAS_PAGAMENTO_MISTAS = ('CASH', 'DEPOSIT', 'DUPLICATE')
+
+
+def dividir_parcelas_primeiro_centavo(total_venda: Decimal | str | float, parcelas: list[dict]) -> list[dict]:
+    """Divide o saldo entre parcelas não travadas, somando a diferença de centavos na PRIMEIRA parcela livre.
+
+    Ex.: R$ 100,00 / 3 -> [33.34, 33.33, 33.33].
+    """
+    total = q2(total_venda)
+    if not parcelas:
+        return []
+    travadas = [p for p in parcelas if p.get('is_locked_manual')]
+    livres = [p for p in parcelas if not p.get('is_locked_manual')]
+    soma_travadas = sum((q2(p['amount']) for p in travadas), Decimal('0.00'))
+    if soma_travadas > total:
+        raise ValueError(
+            f'A soma das parcelas editadas (R$ {soma_travadas:.2f}) excede o Total da venda (R$ {total:.2f}).'
+        )
+    if not livres:
+        return [dict(p, amount=q2(p['amount'])) for p in parcelas]
+
+    restante_centavos = int((q2(total - soma_travadas) * 100).to_integral_value(rounding=ROUND_HALF_UP))
+    n_livres = len(livres)
+    base_cent, resto_cent = divmod(restante_centavos, n_livres)
+
+    resultado: list[dict] = []
+    primeiro_livre_usado = False
+    for p in parcelas:
+        copia = dict(p)
+        if copia.get('is_locked_manual'):
+            copia['amount'] = q2(copia['amount'])
+        else:
+            if not primeiro_livre_usado:
+                val_cent = base_cent + resto_cent
+                primeiro_livre_usado = True
+            else:
+                val_cent = base_cent
+            copia['amount'] = (Decimal(val_cent) / Decimal(100)).quantize(CENTAVO)
+        resultado.append(copia)
+    return resultado
+
+
+def validar_pagamentos_mistos(total_venda: Decimal | str | float, parcelas: list[dict]) -> list[dict]:
+    """Valida lista de pagamentos mistos (À vista, Depósito, Duplicata) antes de Lançar Contas.
+
+    Trava obrigatória: a soma dos valores das parcelas deve bater EXATAMENTE com total_venda.
+    """
+    total = q2(total_venda)
+    if not parcelas:
+        raise ValueError('Adicione ao menos uma forma de pagamento antes de lançar contas.')
+
+    validas: list[dict] = []
+    soma = Decimal('0.00')
+    for idx, raw in enumerate(parcelas, start=1):
+        forma = str(raw.get('payment_method') or raw.get('forma') or '').strip().upper()
+        if forma not in FORMAS_PAGAMENTO_MISTAS:
+            raise ValueError(f'Parcela #{idx}: forma de pagamento inválida ({forma!r}). Use À vista, Depósito ou Duplicata.')
+        amt = q2(raw.get('amount', 0))
+        if amt <= Decimal('0.00'):
+            raise ValueError(f'Parcela #{idx}: o valor deve ser maior que zero.')
+        due_raw = raw.get('due_date')
+        if isinstance(due_raw, date):
+            due = due_raw
+        else:
+            try:
+                due = date.fromisoformat(str(due_raw or '')[:10])
+            except ValueError:
+                raise ValueError(f'Parcela #{idx}: data de vencimento inválida.')
+        soma = q2(soma + amt)
+        validas.append({
+            'installment_number': idx,
+            'total_installments': len(parcelas),
+            'days': int(raw.get('days', 0) or 0),
+            'due_date': due,
+            'amount': amt,
+            'payment_method': forma,
+            'notes': str(raw.get('notes') or '').strip()[:250],
+            'is_locked_manual': bool(raw.get('is_locked_manual', False)),
+        })
+
+    if soma != total:
+        raise ValueError(
+            f'Não é possível lançar contas: a soma dos pagamentos (R$ {soma:.2f}) '
+            f'deve ser exatamente igual ao total do pedido (R$ {total:.2f}).'
+        )
+    return validas

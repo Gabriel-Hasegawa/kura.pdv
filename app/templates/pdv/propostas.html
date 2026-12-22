@@ -4,7 +4,7 @@
 {% block conteudo %}
 <div class="page-header">
   <h1>Proposta Comercial (Orçamentos)</h1>
-  <button type="button" class="btn-destaque" onclick="abrirModal('modal-nova-proposta')">+ Nova Proposta</button>
+  <button type="button" class="btn-destaque" onclick="abrirNovaProposta()">+ Nova Proposta</button>
 </div>
 
 <form method="get" action="/propostas" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
@@ -35,6 +35,7 @@
           <td style="padding:8px"><span class="badge {{ 'badge-pago' if p.status == 'CONVERTED' else 'badge-receber' }}">{{ p.status }}</span></td>
           <td style="padding:8px;display:flex;gap:6px;flex-wrap:wrap">
             {% if p.status == 'OPEN' %}
+              <button type="button" class="btn outline" style="padding:4px 10px;font-size:.8rem" onclick="abrirEditarProposta({{ p.id }})">Editar</button>
               <form method="post" action="/propostas/{{ p.id }}/converter">
                 <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
                 <button class="btn sec" style="padding:4px 10px;font-size:.8rem" type="submit">Converter em Pedido</button>
@@ -53,12 +54,12 @@
   </table>
 </div>
 
-<!-- Modal de Nova Proposta Comercial (não baixa estoque nem gera contas) -->
+<!-- Modal de Nova / Editar Proposta Comercial -->
 <dialog id="modal-nova-proposta" class="kura-modal kura-modal-xl">
-  <form method="post" action="/propostas">
+  <form method="post" action="/propostas" id="form-proposta">
     <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
     <div class="modal-head">
-      <h2>Nova Proposta Comercial <small style="color:#64748B;font-weight:400">(não baixa estoque nem gera contas)</small></h2>
+      <h2 id="titulo-modal-proposta">Nova Proposta Comercial <small style="color:#64748B;font-weight:400">(não baixa estoque nem gera contas)</small></h2>
       <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-nova-proposta')">✕</button>
     </div>
     <div class="modal-body">
@@ -81,4 +82,29 @@
     </div>
   </form>
 </dialog>
+
+<script>
+function abrirNovaProposta(){
+  const form = document.getElementById('form-proposta');
+  form.action = '/propostas';
+  document.getElementById('titulo-modal-proposta').textContent = 'Nova Proposta Comercial';
+  document.getElementById('public_description').value = '';
+  document.getElementById('internal_notes').value = '';
+  if (window.KuraGrades && window.KuraGrades['grade-proposta']) window.KuraGrades['grade-proposta'].resetar();
+  abrirModal('modal-nova-proposta');
+}
+
+async function abrirEditarProposta(pid){
+  const res = await fetch(`/propostas/${pid}/dados`, { credentials: 'same-origin' });
+  if (!res.ok) return;
+  const d = await res.json();
+  const form = document.getElementById('form-proposta');
+  form.action = `/propostas/${pid}/editar`;
+  document.getElementById('titulo-modal-proposta').textContent = `Editar Proposta ${d.code}`;
+  document.getElementById('public_description').value = d.public_description || '';
+  document.getElementById('internal_notes').value = d.internal_notes || '';
+  if (window.KuraGrades && window.KuraGrades['grade-proposta']) window.KuraGrades['grade-proposta'].carregar(d);
+  abrirModal('modal-nova-proposta');
+}
+</script>
 {% endblock %}

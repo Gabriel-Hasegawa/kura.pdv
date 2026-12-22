@@ -1,8 +1,9 @@
-{# Bloco reutilizável: Autocomplete Cliente + Grade Bling + 5 Campos de Totais #}
+{# Bloco reutilizável: Autocomplete Cliente + Grade Bling + 5 Campos de Totais + Grade de Pagamentos Mistos #}
 {% macro grade_comercial(root_id, mostrar_pagamento=False) %}
 <div id="{{ root_id }}">
   <input type="hidden" name="customer_id" data-cli-id value="">
   <input type="hidden" name="itens_json" data-itens-json value="[]">
+  <input type="hidden" name="parcelas_json" data-parcelas-json value="[]">
 
   <div class="campo ac-wrap">
     <label>Cliente (pesquise por Nome ou CPF/CNPJ — deixe vazio para "Consumidor Final")</label>
@@ -53,23 +54,26 @@
 
   {% if mostrar_pagamento %}
   <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:14px;margin-bottom:14px">
-    <div style="font-weight:700;font-size:.95rem;margin-bottom:10px">Pagamento e Lançamentos Imediatos</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:10px">
-      <div class="campo" style="margin:0">
-        <label>Forma de pagamento</label>
-        <select name="payment_type" data-pay-type>
-          <option value="">Definir depois</option>
-          <option value="CASH">À vista</option>
-          <option value="INSTALLMENT">Parcelado</option>
-          <option value="DUPLICATE">Duplicata (crediário)</option>
-        </select>
-      </div>
-      <div class="campo" style="margin:0">
-        <label>Nº de parcelas (se Parcelado / Duplicata)</label>
-        <input type="number" name="num_parcelas" min="1" max="120" value="1">
-      </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+      <div style="font-weight:700;font-size:.95rem">Pagamento (À vista, Depósito ou Duplicata)</div>
+      <div data-pay-status style="font-size:.82rem;font-weight:700;color:#64748B"></div>
     </div>
-    <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:.9rem">
+
+    <div class="pay-head">
+      <span></span>
+      <span>Dias</span>
+      <span>Data</span>
+      <span>Valor (R$)</span>
+      <span>Forma</span>
+      <span>Observação</span>
+      <span></span>
+    </div>
+    <div data-parcelas-box></div>
+    <div class="bling-add-wrap" style="margin-bottom:8px">
+      <button type="button" class="bling-add-btn" data-add-parcela>+ Adicionar outra parcela</button>
+    </div>
+
+    <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:.9rem;padding-top:8px;border-top:1px solid #E2E8F0" data-lancamentos-box>
       <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
         <input type="checkbox" name="lancar_estoque_agora" value="1"> Já lançar estoque ao salvar
       </label>

@@ -182,10 +182,10 @@ def test_contas_badges_baixa_parcial_baixa_total_e_historico(env6, monkeypatch):
     fake = env6
     client = _logar('http://pdv.cliente.localhost', 'op@loja.com', fake.op_seg)
 
-    # 1. Listagem exibe badges (Pago, A receber, Atrasado) e ID do pedido clicável
+    # 1. Listagem exibe badges (Aprovado, A receber, Atrasado) e ID do pedido clicável
     r = client.get('/contas')
     assert r.status_code == 200
-    assert 'badge-pago' in r.text and 'Pago' in r.text
+    assert 'badge-pago' in r.text and 'Aprovado' in r.text
     assert 'badge-receber' in r.text and 'A receber' in r.text
     assert 'badge-atrasado' in r.text and 'Atrasado' in r.text
     assert '/pedidos?codigo=PED-0010' in r.text

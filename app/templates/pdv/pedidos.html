@@ -4,7 +4,7 @@
 {% block conteudo %}
 <div class="page-header">
   <h1>Pedidos de Venda</h1>
-  <button type="button" class="btn-destaque" onclick="abrirModal('modal-novo-pedido')">+ Novo Pedido de Venda</button>
+  <button type="button" class="btn-destaque" onclick="abrirNovoPedido()">+ Novo Pedido de Venda</button>
 </div>
 
 <form method="get" action="/pedidos" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
@@ -41,7 +41,10 @@
             {% elif o.status == 'CANCELED' %}<span class="badge badge-atrasado">Cancelado</span>
             {% else %}<span class="badge badge-receber">Em aberto</span>{% endif %}
           </td>
-          <td style="padding:8px;text-align:right">
+          <td style="padding:8px;text-align:right;white-space:nowrap">
+            {% if o.status == 'OPEN' %}
+              <button type="button" class="btn outline" style="padding:4px 10px;font-size:.82rem;margin-right:4px" onclick="abrirEditarPedido({{ o.id }})">Editar</button>
+            {% endif %}
             <details style="display:inline-block;position:relative">
               <summary class="btn outline" style="padding:4px 10px;list-style:none;cursor:pointer" aria-label="Ações do pedido">⋮</summary>
               <div class="card" style="position:absolute;right:0;z-index:20;min-width:190px;padding:8px;text-align:left;display:flex;flex-direction:column;gap:4px">
@@ -77,12 +80,12 @@
   </table>
 </div>
 
-<!-- Modal de Novo Pedido de Venda (grade estilo Bling + Pagamento + Lançamento opcional imediato) -->
+<!-- Modal de Novo / Editar Pedido de Venda -->
 <dialog id="modal-novo-pedido" class="kura-modal kura-modal-xl">
-  <form method="post" action="/pedidos">
+  <form method="post" action="/pedidos" id="form-pedido">
     <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
     <div class="modal-head">
-      <h2>Novo Pedido de Venda</h2>
+      <h2 id="titulo-modal-pedido">Novo Pedido de Venda</h2>
       <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-novo-pedido')">✕</button>
     </div>
     <div class="modal-body">
@@ -105,4 +108,33 @@
     </div>
   </form>
 </dialog>
+
+<script>
+function abrirNovoPedido(){
+  const form = document.getElementById('form-pedido');
+  form.action = '/pedidos';
+  document.getElementById('titulo-modal-pedido').textContent = 'Novo Pedido de Venda';
+  document.getElementById('ped_public_description').value = '';
+  document.getElementById('ped_internal_notes').value = '';
+  const lb = form.querySelector('[data-lancamentos-box]');
+  if (lb) lb.style.display = 'flex';
+  if (window.KuraGrades && window.KuraGrades['grade-pedido']) window.KuraGrades['grade-pedido'].resetar();
+  abrirModal('modal-novo-pedido');
+}
+
+async function abrirEditarPedido(oid){
+  const res = await fetch(`/pedidos/${oid}/dados`, { credentials: 'same-origin' });
+  if (!res.ok) return;
+  const d = await res.json();
+  const form = document.getElementById('form-pedido');
+  form.action = `/pedidos/${oid}/editar`;
+  document.getElementById('titulo-modal-pedido').textContent = `Editar Pedido ${d.code}`;
+  document.getElementById('ped_public_description').value = d.public_description || '';
+  document.getElementById('ped_internal_notes').value = d.internal_notes || '';
+  const lb = form.querySelector('[data-lancamentos-box]');
+  if (lb) lb.style.display = 'none';
+  if (window.KuraGrades && window.KuraGrades['grade-pedido']) window.KuraGrades['grade-pedido'].carregar(d);
+  abrirModal('modal-novo-pedido');
+}
+</script>
 {% endblock %}

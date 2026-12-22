@@ -21,11 +21,17 @@ from . import config, db, financeiro_motor as FM, web as W
 r = APIRouter(prefix='/_pdv/contas')
 
 SITUACAO_META = {
-    'PAID': ('Pago', 'badge-pago'),
+    'PAID': ('Aprovado', 'badge-pago'),
     'TO_RECEIVE': ('A receber', 'badge-receber'),
     'OVERDUE': ('Atrasado', 'badge-atrasado'),
     'PARTIAL': ('Recebido parcialmente', 'badge-parcial'),
     'CANCELED': ('Cancelado', 'badge-parcial'),
+}
+
+FORMA_ROTULO = {
+    'CASH': 'À vista',
+    'DEPOSIT': 'Depósito',
+    'DUPLICATE': 'Duplicata',
 }
 
 
@@ -59,7 +65,9 @@ def listar_contas(request: Request, nome: str = '', data: str = ''):
     query = (
         'SELECT a.id, a.sales_order_id, o.code AS order_code, a.customer_id, '
         'c.name AS customer_name, a.installment_number, a.total_installments, '
-        'a.due_date, a.amount, a.paid_amount, a.status '
+        'a.due_date, a.amount, a.paid_amount, a.status, '
+        "coalesce(a.payment_method, 'DUPLICATE') AS payment_method, coalesce(a.notes, '') AS notes, "
+        'coalesce(a.launched_at, a.created_at) AS launched_at '
         'FROM accounts_receivable a '
         'JOIN customers c ON c.id = a.customer_id '
         'JOIN sales_orders o ON o.id = a.sales_order_id '
@@ -72,9 +80,29 @@ def listar_contas(request: Request, nome: str = '', data: str = ''):
     contas = []
     for row in rows:
         item = dict(row)
-        # Se parcela não está paga e venceu, garante exibição como OVERDUE
-        if item['status'] == 'TO_RECEIVE' and item['due_date'] and item['due_date'] < hoje:
+        forma = item.get('payment_method') or 'DUPLICATE'
+        item['forma_rotulo'] = FORMA_ROTULO.get(forma, forma)
+
+        # Regra Depósito: quando a data limite bate (due_date <= hoje), vira automaticamente Aprovado (PAID)
+        if forma == 'DEPOSIT' and item['status'] == 'TO_RECEIVE' and item['due_date'] and item['due_date'] <= hoje:
+            amt = FM.q2(item['amount'])
+            db.exe(
+                inst['banco'],
+                "UPDATE accounts_receivable SET paid_amount = %s, status = 'PAID' WHERE id = %s",
+                (amt, item['id']),
+            )
+            db.exe(
+                inst['banco'],
+                'INSERT INTO account_payments (account_id, paid_value, payment_method, registered_by_user_id) '
+                'VALUES (%s, %s, %s, %s)',
+                (item['id'], amt, 'DEPOSIT_AUTO', u['id']),
+            )
+            item['status'] = 'PAID'
+            item['paid_amount'] = amt
+        # Regra Duplicata: se passou da data limite e não foi 100% abatida, fica Atrasado (OVERDUE)
+        elif forma != 'DEPOSIT' and item['status'] in ('TO_RECEIVE', 'PARTIAL') and item['due_date'] and item['due_date'] < hoje:
             item['status'] = 'OVERDUE'
+
         amt = FM.q2(item['amount'])
         pago = FM.q2(item.get('paid_amount') or 0)
         item['restante'] = max(Decimal('0.00'), FM.q2(amt - pago))
@@ -108,7 +136,9 @@ def historico_pagamentos(request: Request, aid: int):
     conta = db.um(
         banco,
         'SELECT a.id, a.sales_order_id, o.code AS order_code, c.name AS customer_name, '
-        'a.amount, a.paid_amount, a.status, a.due_date '
+        'a.amount, a.paid_amount, a.status, a.due_date, '
+        "coalesce(a.payment_method, 'DUPLICATE') AS payment_method, "
+        'coalesce(a.launched_at, a.created_at) AS launched_at '
         'FROM accounts_receivable a '
         'JOIN sales_orders o ON o.id = a.sales_order_id '
         'JOIN customers c ON c.id = a.customer_id '
@@ -126,6 +156,8 @@ def historico_pagamentos(request: Request, aid: int):
         'WHERE p.account_id = %s ORDER BY p.payment_date ASC, p.id ASC',
         (aid,),
     )
+    launched_dt = conta.get('launched_at')
+    launched_fmt = launched_dt.astimezone().strftime('%d/%m/%Y %H:%M') if hasattr(launched_dt, 'astimezone') and launched_dt.tzinfo else str(launched_dt or '')
     return JSONResponse({
         'conta': {
             'id': conta['id'],
@@ -135,13 +167,16 @@ def historico_pagamentos(request: Request, aid: int):
             'amount': str(FM.q2(conta['amount'])),
             'paid_amount': str(FM.q2(conta['paid_amount'] or 0)),
             'status': conta['status'],
+            'payment_method': conta.get('payment_method') or 'DUPLICATE',
+            'forma_rotulo': FORMA_ROTULO.get(conta.get('payment_method') or 'DUPLICATE', 'Duplicata'),
             'due_date': str(conta['due_date']),
+            'launched_at': launched_fmt,
         },
         'pagamentos': [
             {
                 'id': p['id'],
                 'paid_value': str(FM.q2(p['paid_value'])),
-                'payment_date': str(p['payment_date']),
+                'payment_date': p['payment_date'].astimezone().strftime('%d/%m/%Y %H:%M') if hasattr(p['payment_date'], 'astimezone') and p['payment_date'].tzinfo else str(p['payment_date']),
                 'payment_method': p.get('payment_method') or '',
                 'registered_by': p.get('registered_by') or '',
             }
@@ -176,7 +211,14 @@ async def baixa_parcial(request: Request, aid: int):
         return W.ir('/contas', f'O valor informado (R$ {valor:.2f}) excede o saldo restante (R$ {restante:.2f}).', request)
 
     novo_pago = FM.q2(ja_pago + valor)
-    novo_status = 'PAID' if novo_pago >= amt else 'PARTIAL'
+    vencida = bool(conta.get('due_date') and conta['due_date'] < config.hoje())
+    if novo_pago >= amt:
+        novo_status = 'PAID'
+    elif vencida:
+        # Regra Duplicata: enquanto o valor integral não for abatido após o vencimento, permanece Atrasado
+        novo_status = 'OVERDUE'
+    else:
+        novo_status = 'PARTIAL'
 
     db.exe(
         banco,
