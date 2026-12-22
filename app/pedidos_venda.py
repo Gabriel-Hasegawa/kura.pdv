@@ -99,8 +99,8 @@ async def criar_pedido(request: Request):
         itens = PRP._parse_itens_form(banco, f.get('itens_json', '[]'))
         totais = FM.calcular_totais(
             itens,
-            descontos=f.get('discount_amount', '0') or '0',
-            outras_despesas=f.get('other_expenses', '0') or '0',
+            descontos=PRP._moeda_br_para_str(f.get('discount_amount', '0')),
+            outras_despesas=PRP._moeda_br_para_str(f.get('other_expenses', '0')),
         )
     except ValueError as e:
         return W.ir('/pedidos', str(e), request)
@@ -161,7 +161,64 @@ async def criar_pedido(request: Request):
         requested_by_user_id=u['id'],
         details={'code': ped['code'], 'total_amount': str(totais.total_venda)},
     )
-    return W.ir('/pedidos', f"Pedido de Venda {ped['code']} criado.", request)
+
+    msgs = [f"Pedido de Venda {ped['code']} criado."]
+
+    # Lançamento imediato de estoque (se marcado no modal)
+    if f.get('lancar_estoque_agora') == '1' and tem_produto:
+        itens_prod = [i for i in itens if i['item_type'] == 'PRODUCT']
+        falta = None
+        for it in itens_prod:
+            cat = db.um(banco, 'SELECT id, stock_quantity FROM catalog_items WHERE id = %s AND deleted_at IS NULL', (it['item_id'],))
+            saldo = Decimal(str(cat['stock_quantity'])) if cat else Decimal('0')
+            if not cat or saldo < Decimal(str(it['quantity'])):
+                falta = f"{it['code']}/{it['description']}"
+                break
+        if falta:
+            msgs.append(f"Lançamento inválido por falta do item '{falta}' da lista.")
+        else:
+            for it in itens_prod:
+                db.exe(banco, 'UPDATE catalog_items SET stock_quantity = stock_quantity - %s WHERE id = %s', (it['quantity'], it['item_id']))
+                db.exe(
+                    banco,
+                    "INSERT INTO stock_movements (item_id, sales_order_id, user_id, movement_type, quantity) VALUES (%s, %s, %s, 'OUT', %s)",
+                    (it['item_id'], ped['id'], u['id'], it['quantity']),
+                )
+            db.exe(banco, "UPDATE sales_orders SET stock_status = 'LAUNCHED' WHERE id = %s", (ped['id'],))
+            msgs.append('Estoque lançado.')
+
+    # Lançamento imediato de contas (se marcado no modal)
+    if f.get('lancar_contas_agora') == '1':
+        if not payment_type:
+            msgs.append('Contas não lançadas: selecione uma forma de pagamento.')
+        else:
+            num_parc = int(f.get('num_parcelas', '1') or '1')
+            parcelas = FM.gerar_parcelas(totais.total_venda, payment_type, num_parc, data_base=config.hoje())
+            for p in parcelas:
+                is_cash = payment_type == 'CASH'
+                acc = db.exe(
+                    banco,
+                    'INSERT INTO accounts_receivable '
+                    '(sales_order_id, customer_id, installment_number, total_installments, '
+                    ' due_date, amount, paid_amount, status, is_locked_manual) '
+                    'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, FALSE) RETURNING id',
+                    (
+                        ped['id'], cid, p['installment_number'], len(parcelas),
+                        p['due_date'], p['amount'], p['amount'] if is_cash else Decimal('0.00'),
+                        'PAID' if is_cash else 'TO_RECEIVE',
+                    ),
+                )
+                if is_cash and acc:
+                    db.exe(
+                        banco,
+                        'INSERT INTO account_payments (account_id, paid_value, payment_method, registered_by_user_id) '
+                        'VALUES (%s, %s, %s, %s)',
+                        (acc['id'], p['amount'], 'CASH', u['id']),
+                    )
+            db.exe(banco, "UPDATE sales_orders SET financial_status = 'LAUNCHED' WHERE id = %s", (ped['id'],))
+            msgs.append(f'Contas lançadas ({len(parcelas)} parcela(s)).')
+
+    return W.ir('/pedidos', ' '.join(msgs), request)
 
 
 @r.post('/{oid}/lancar-contas')

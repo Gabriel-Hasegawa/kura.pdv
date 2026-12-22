@@ -53,6 +53,14 @@ def init() -> None:
         aplicar(config.PG_DB_PLATAFORMA, MIG_PLAT)
     if config.PAPEL in ('tudo', 'no'):
         preparar_instancia(config.PG_DB_INSTANCIA)
+    # Em modo 'tudo', garante que todas as instâncias já cadastradas também recebam migrations novas
+    if config.PAPEL == 'tudo':
+        with psycopg.connect(config.dsn(config.PG_DB_PLATAFORMA), autocommit=True) as c:
+            for (banco_inst,) in c.execute('SELECT banco FROM instancias WHERE ativo = TRUE').fetchall():
+                try:
+                    preparar_instancia(banco_inst)
+                except Exception as e:
+                    print(f'  [aviso] falha ao atualizar {banco_inst}: {e}')
 
 
 if __name__ == '__main__':

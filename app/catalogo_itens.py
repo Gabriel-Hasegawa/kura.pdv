@@ -13,10 +13,48 @@ from __future__ import annotations
 import secrets
 from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from . import db, web as W
 
 r = APIRouter(prefix='/_pdv/itens')
+
+
+@r.get('/buscar')
+def buscar_itens_api(request: Request, q: str = ''):
+    """Busca rápida por código, nome/descrição ou GTIN (código de barras) para a grade estilo Bling."""
+    W.exige(request, 'acessar_pdv')
+    inst = request.state.instancia
+    termo = (q or '').strip()[:120]
+
+    if not termo:
+        rows = db.todos(
+            inst['banco'],
+            'SELECT id, code, gtin, type, name, sale_price, stock_quantity '
+            'FROM catalog_items WHERE deleted_at IS NULL ORDER BY name ASC LIMIT 20',
+        )
+    else:
+        rows = db.todos(
+            inst['banco'],
+            'SELECT id, code, gtin, type, name, sale_price, stock_quantity '
+            'FROM catalog_items WHERE deleted_at IS NULL '
+            'AND (lower(code) = lower(%s) OR gtin = %s OR code ILIKE %s OR name ILIKE %s) '
+            'ORDER BY (lower(code) = lower(%s) OR gtin = %s) DESC, name ASC LIMIT 20',
+            (termo, termo, f'%{termo}%', f'%{termo}%', termo, termo),
+        )
+
+    itens = [
+        {
+            'id': x['id'],
+            'code': x['code'],
+            'gtin': x.get('gtin') or '',
+            'type': x['type'],
+            'name': x['name'],
+            'sale_price': float(x['sale_price']),
+            'stock_quantity': float(x['stock_quantity'] or 0),
+        }
+        for x in rows
+    ]
+    return JSONResponse({'itens': itens})
 
 
 def _dec(val: str, padrao: str = '0') -> Decimal:
@@ -137,6 +175,7 @@ async def criar_item(request: Request):
         return W.ir('/itens', 'A quantidade em estoque não pode ser negativa.', request)
 
     code = (f.get('code', '').strip().upper() or _gerar_codigo_item(item_type))[:50]
+    gtin = ''.join(c for c in f.get('gtin', '') if c.isdigit())[:32] if item_type == 'PRODUCT' else ''
 
     # Campos fiscais opcionais no protótipo
     ncm = f.get('ncm', '').strip()[:10] if item_type == 'PRODUCT' else ''
@@ -152,12 +191,13 @@ async def criar_item(request: Request):
     novo = db.exe(
         inst['banco'],
         'INSERT INTO catalog_items '
-        '(code, type, name, sale_price, cost_price, stock_quantity, '
+        '(code, gtin, type, name, sale_price, cost_price, stock_quantity, '
         ' ncm, cest, cfop, origin, service_code_lc116, cnae, iss_rate) '
-        'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) '
+        'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) '
         'RETURNING id, code, name, type',
         (
             code,
+            gtin or None,
             item_type,
             name[:180],
             sale_price,

@@ -18,6 +18,15 @@ from . import clientes as CLI, db, financeiro_motor as FM, web as W
 r = APIRouter(prefix='/_pdv/propostas')
 
 
+def _moeda_br_para_str(val: str) -> str:
+    s = (val or '0').strip().replace('R$', '').replace(' ', '')
+    if ',' in s and '.' in s:
+        s = s.replace('.', '').replace(',', '.')
+    elif ',' in s:
+        s = s.replace(',', '.')
+    return s or '0'
+
+
 def _codigo_proposta() -> str:
     return 'PRP-' + secrets.token_hex(3).upper()
 
@@ -143,8 +152,8 @@ async def criar_proposta(request: Request):
         itens = _parse_itens_form(banco, f.get('itens_json', '[]'))
         totais = FM.calcular_totais(
             itens,
-            descontos=f.get('discount_amount', '0') or '0',
-            outras_despesas=f.get('other_expenses', '0') or '0',
+            descontos=_moeda_br_para_str(f.get('discount_amount', '0')),
+            outras_despesas=_moeda_br_para_str(f.get('other_expenses', '0')),
         )
     except ValueError as e:
         return W.ir('/propostas', str(e), request)

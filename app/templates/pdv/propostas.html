@@ -1,7 +1,11 @@
 {% extends 'base_app.html' %}
+{% from 'partials/grade_comercial.html' import grade_comercial %}
 {% block titulo %}Proposta Comercial{% endblock %}
 {% block conteudo %}
-<h1 style="margin-top:0">Proposta Comercial (Orçamentos)</h1>
+<div class="page-header">
+  <h1>Proposta Comercial (Orçamentos)</h1>
+  <button type="button" class="btn-destaque" onclick="abrirModal('modal-nova-proposta')">+ Nova Proposta</button>
+</div>
 
 <form method="get" action="/propostas" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
   <div class="campo" style="margin:0"><label for="f-codigo">Código específico</label><input id="f-codigo" name="codigo" value="{{ filtro_codigo }}"></div>
@@ -9,40 +13,6 @@
   <div class="campo" style="margin:0"><label for="f-data">Data</label><input id="f-data" name="data" type="date" value="{{ filtro_data }}"></div>
   <button class="btn" type="submit">Filtrar</button>
 </form>
-
-<div class="card" style="margin-bottom:20px">
-  <h2 style="margin-top:0;font-size:1.05rem">Nova Proposta Comercial <small style="color:#64748B">(não baixa estoque nem gera contas)</small></h2>
-  <form method="post" action="/propostas">
-    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-      <div class="campo">
-        <label for="customer_id">Cliente (padrão: Consumidor Final)</label>
-        <select id="customer_id" name="customer_id">
-          {% for c in clientes %}<option value="{{ c.id }}">{{ c.name }} ({{ c.code }})</option>{% endfor %}
-        </select>
-      </div>
-      <div class="campo"><label for="itens_json">Itens (JSON da grade)</label><input id="itens_json" name="itens_json" required placeholder='[{"item_id":1,"quantity":2,"unit_price":50.00}]'></div>
-    </div>
-
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-      <div class="campo">
-        <label for="public_description">1. Descrição do orçamento (pública — visível ao cliente e herdada no Pedido)</label>
-        <textarea id="public_description" name="public_description" rows="3" required></textarea>
-      </div>
-      <div class="campo">
-        <label for="internal_notes">2. Descrição interna (privada — links de compra e anotações da montagem)</label>
-        <textarea id="internal_notes" name="internal_notes" rows="3" required></textarea>
-      </div>
-    </div>
-
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;background:#F8FAFC;padding:12px;border-radius:8px;margin-bottom:12px">
-      <div class="campo" style="margin:0"><label for="discount_amount">Descontos (R$)</label><input id="discount_amount" name="discount_amount" value="0.00"></div>
-      <div class="campo" style="margin:0"><label for="other_expenses">Outras despesas (R$)</label><input id="other_expenses" name="other_expenses" value="0.00"></div>
-    </div>
-
-    <button class="btn" type="submit">Salvar Proposta Comercial</button>
-  </form>
-</div>
 
 <div class="card">
   <h2 style="margin-top:0;font-size:1.05rem">Propostas Cadastradas</h2>
@@ -82,4 +52,33 @@
     </tbody>
   </table>
 </div>
+
+<!-- Modal de Nova Proposta Comercial (não baixa estoque nem gera contas) -->
+<dialog id="modal-nova-proposta" class="kura-modal kura-modal-xl">
+  <form method="post" action="/propostas">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <div class="modal-head">
+      <h2>Nova Proposta Comercial <small style="color:#64748B;font-weight:400">(não baixa estoque nem gera contas)</small></h2>
+      <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-nova-proposta')">✕</button>
+    </div>
+    <div class="modal-body">
+      {{ grade_comercial('grade-proposta', mostrar_pagamento=False) }}
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="campo" style="margin-bottom:0">
+          <label for="public_description">1. Descrição do orçamento * (pública — visível ao cliente e herdada no Pedido)</label>
+          <textarea id="public_description" name="public_description" rows="3" required></textarea>
+        </div>
+        <div class="campo" style="margin-bottom:0">
+          <label for="internal_notes">2. Descrição interna * (privada — links de compra e anotações)</label>
+          <textarea id="internal_notes" name="internal_notes" rows="3" required></textarea>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn outline" onclick="fecharModal('modal-nova-proposta')">Cancelar</button>
+      <button type="submit" class="btn-destaque">Salvar Proposta Comercial</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}

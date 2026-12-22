@@ -138,4 +138,239 @@
     el.maxLength = 15;
     el.addEventListener('input', () => { el.value = formatarTelefone(el.value); });
   });
+
+  // ---------- Componente Reutilizável: Autocomplete Cliente + Grade Bling + Totais + Parcelas ----------
+  function parseNum(v) {
+    const s = String(v || '').trim().replace(/\./g, '').replace(',', '.');
+    const n = Number(s);
+    return Number.isFinite(n) ? n : 0;
+  }
+  function fmtBRL(n) {
+    return Number(n || 0).toFixed(2).replace('.', ',');
+  }
+
+  window.iniciarGradeComercial = function (rootId) {
+    const root = document.getElementById(rootId);
+    if (!root) return;
+
+    // 1. Autocomplete de Cliente (Nome ou CPF/CNPJ)
+    const cliBusca = root.querySelector('[data-cli-busca]');
+    const cliId = root.querySelector('[data-cli-id]');
+    const cliMenu = root.querySelector('[data-cli-menu]');
+    let cliTimer = null;
+
+    async function buscarClientes(termo) {
+      try {
+        const res = await fetch(`/clientes/buscar?q=${encodeURIComponent(termo)}`, { credentials: 'same-origin' });
+        const data = await res.json();
+        const lista = data.clientes || [];
+        if (!lista.length) {
+          cliMenu.innerHTML = '<div class="ac-opt"><div class="ac-opt-sub">Nenhum cliente encontrado (vazio usa Consumidor Final)</div></div>';
+        } else {
+          cliMenu.innerHTML = lista.map((c) => `
+            <div class="ac-opt" data-id="${c.id}" data-nome="${String(c.name).replace(/"/g, '&quot;')}">
+              <div class="ac-opt-title">${c.name}${c.is_system_default ? ' (Padrão)' : ''}</div>
+              <div class="ac-opt-sub">${c.document ? c.document + ' · ' : ''}Cód.: ${c.code}</div>
+            </div>
+          `).join('');
+          cliMenu.querySelectorAll('.ac-opt[data-id]').forEach((opt) => {
+            opt.addEventListener('mousedown', (ev) => {
+              ev.preventDefault();
+              cliId.value = opt.dataset.id;
+              cliBusca.value = opt.dataset.nome;
+              cliMenu.classList.remove('aberto');
+            });
+          });
+        }
+        cliMenu.classList.add('aberto');
+      } catch (_e) {}
+    }
+
+    if (cliBusca && cliMenu) {
+      cliBusca.addEventListener('focus', () => buscarClientes(cliBusca.value));
+      cliBusca.addEventListener('input', () => {
+        if (!cliBusca.value.trim()) cliId.value = '';
+        clearTimeout(cliTimer);
+        cliTimer = setTimeout(() => buscarClientes(cliBusca.value), 160);
+      });
+      cliBusca.addEventListener('blur', () => setTimeout(() => cliMenu.classList.remove('aberto'), 150));
+    }
+
+    // 2. Grade de Itens estilo Bling (código, descrição ou GTIN/leitor de código de barras)
+    const linhasBox = root.querySelector('[data-linhas]');
+    const btnAdd = root.querySelector('[data-add-linha]');
+    const hiddenItens = root.querySelector('[data-itens-json]');
+    const inpNumItens = root.querySelector('[data-tot-num]');
+    const inpDesc = root.querySelector('[data-tot-desc]');
+    const inpDesp = root.querySelector('[data-tot-desp]');
+    const inpTotItens = root.querySelector('[data-tot-itens]');
+    const inpTotVenda = root.querySelector('[data-tot-venda]');
+
+    const linhas = [];
+
+    function recalcularTotais() {
+      const validos = linhas.filter((l) => l.item_id && l.quantity > 0);
+      const t = window.KuraFinanceiro.calcularTotais(
+        validos,
+        parseNum(inpDesc ? inpDesc.value : 0),
+        parseNum(inpDesp ? inpDesp.value : 0),
+      );
+      if (inpNumItens) inpNumItens.value = t.numeroItens;
+      if (inpTotItens) inpTotItens.value = 'R$ ' + fmtBRL(t.totalItens);
+      if (inpTotVenda) inpTotVenda.value = 'R$ ' + fmtBRL(t.totalVenda);
+      if (hiddenItens) {
+        hiddenItens.value = JSON.stringify(validos.map((l) => ({
+          item_id: l.item_id,
+          code: l.code,
+          description: l.description,
+          quantity: l.quantity,
+          unit_price: l.unit_price,
+        })));
+      }
+      root.dispatchEvent(new CustomEvent('kura:total-alterado', { detail: { totalVenda: t.totalVenda } }));
+    }
+
+    function renderLinhas(focarUltima = false) {
+      linhasBox.innerHTML = '';
+      linhas.forEach((linha, idx) => {
+        const row = document.createElement('div');
+        row.className = 'bling-row';
+        row.innerHTML = `
+          <div class="bling-idx">${idx + 1}</div>
+          <div class="ac-wrap">
+            <input type="text" class="bling-cell first" data-f="desc" placeholder="Pesquise por código, descrição ou GTIN" value="${String(linha.description || '').replace(/"/g, '&quot;')}" autocomplete="off">
+            <div class="ac-menu" data-f="menu"></div>
+          </div>
+          <input type="text" class="bling-cell" data-f="code" value="${String(linha.code || '').replace(/"/g, '&quot;')}" placeholder="Código">
+          <input type="text" class="bling-cell" data-f="qty" inputmode="decimal" value="${linha.quantity ? fmtBRL(linha.quantity) : '1,00'}">
+          <input type="text" class="bling-cell" data-f="unit" inputmode="decimal" value="${fmtBRL(linha.unit_price)}">
+          <input type="text" class="bling-cell" data-f="tot" inputmode="decimal" value="${fmtBRL(linha.total_price)}">
+          <button type="button" class="bling-del" title="Remover item" aria-label="Remover item">🗑</button>
+        `;
+
+        const elDesc = row.querySelector('[data-f="desc"]');
+        const elMenu = row.querySelector('[data-f="menu"]');
+        const elCode = row.querySelector('[data-f="code"]');
+        const elQty = row.querySelector('[data-f="qty"]');
+        const elUnit = row.querySelector('[data-f="unit"]');
+        const elTot = row.querySelector('[data-f="tot"]');
+        const elDel = row.querySelector('.bling-del');
+
+        function selecionarItem(it, viaLeitor = false) {
+          linha.item_id = it.id;
+          linha.code = it.code;
+          linha.description = it.name;
+          linha.quantity = linha.quantity > 0 ? linha.quantity : 1;
+          linha.unit_price = Number(it.sale_price || 0);
+          linha.total_price = round2(linha.quantity * linha.unit_price);
+          elDesc.value = linha.description;
+          elCode.value = linha.code;
+          elQty.value = fmtBRL(linha.quantity);
+          elUnit.value = fmtBRL(linha.unit_price);
+          elTot.value = fmtBRL(linha.total_price);
+          elMenu.classList.remove('aberto');
+          recalcularTotais();
+          if (viaLeitor) {
+            adicionarLinha(true);
+          }
+        }
+
+        let itemTimer = null;
+        async function buscarItens(termo, autoEnter = false) {
+          try {
+            const res = await fetch(`/itens/buscar?q=${encodeURIComponent(termo)}`, { credentials: 'same-origin' });
+            const data = await res.json();
+            const lista = data.itens || [];
+            // Suporte a leitor de código de barras (GTIN/código exato + Enter)
+            if (autoEnter && lista.length) {
+              const exato = lista.find(
+                (x) => (x.gtin && x.gtin === termo.trim()) || x.code.toLowerCase() === termo.trim().toLowerCase(),
+              ) || (lista.length === 1 ? lista[0] : null);
+              if (exato) {
+                selecionarItem(exato, true);
+                return;
+              }
+            }
+            if (!lista.length) {
+              elMenu.innerHTML = '<div class="ac-opt"><div class="ac-opt-sub">Nenhum produto ou serviço encontrado</div></div>';
+            } else {
+              elMenu.innerHTML = lista.map((it, i) => `
+                <div class="ac-opt" data-idx="${i}">
+                  <div class="ac-opt-title">${it.name}</div>
+                  <div class="ac-opt-sub">Cód.: ${it.code}${it.gtin ? ' · GTIN: ' + it.gtin : ''} · ${it.type === 'PRODUCT' ? 'Saldo em estoque: ' + it.stock_quantity : 'Serviço'} · R$ ${fmtBRL(it.sale_price)}</div>
+                </div>
+              `).join('');
+              elMenu.querySelectorAll('.ac-opt[data-idx]').forEach((opt) => {
+                opt.addEventListener('mousedown', (ev) => {
+                  ev.preventDefault();
+                  selecionarItem(lista[Number(opt.dataset.idx)], false);
+                });
+              });
+            }
+            elMenu.classList.add('aberto');
+          } catch (_e) {}
+        }
+
+        elDesc.addEventListener('focus', () => buscarItens(elDesc.value));
+        elDesc.addEventListener('input', () => {
+          linha.description = elDesc.value;
+          clearTimeout(itemTimer);
+          itemTimer = setTimeout(() => buscarItens(elDesc.value, false), 150);
+        });
+        elDesc.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            buscarItens(elDesc.value, true);
+          }
+        });
+        elDesc.addEventListener('blur', () => setTimeout(() => elMenu.classList.remove('aberto'), 160));
+
+        elCode.addEventListener('input', () => { linha.code = elCode.value; recalcularTotais(); });
+        elQty.addEventListener('input', () => {
+          linha.quantity = Math.max(0, parseNum(elQty.value));
+          linha.total_price = round2(linha.quantity * linha.unit_price);
+          elTot.value = fmtBRL(linha.total_price);
+          recalcularTotais();
+        });
+        elUnit.addEventListener('input', () => {
+          linha.unit_price = Math.max(0, parseNum(elUnit.value));
+          linha.total_price = round2(linha.quantity * linha.unit_price);
+          elTot.value = fmtBRL(linha.total_price);
+          recalcularTotais();
+        });
+        elTot.addEventListener('input', () => {
+          linha.total_price = Math.max(0, parseNum(elTot.value));
+          if (linha.quantity > 0) {
+            linha.unit_price = round2(linha.total_price / linha.quantity);
+            elUnit.value = fmtBRL(linha.unit_price);
+          }
+          recalcularTotais();
+        });
+        elDel.addEventListener('click', () => {
+          linhas.splice(idx, 1);
+          if (!linhas.length) linhas.push({ item_id: null, code: '', description: '', quantity: 1, unit_price: 0, total_price: 0 });
+          renderLinhas(false);
+          recalcularTotais();
+        });
+
+        linhasBox.appendChild(row);
+        if (focarUltima && idx === linhas.length - 1) {
+          setTimeout(() => elDesc.focus(), 20);
+        }
+      });
+    }
+
+    function adicionarLinha(focar = true) {
+      linhas.push({ item_id: null, code: '', description: '', quantity: 1, unit_price: 0, total_price: 0 });
+      renderLinhas(focar);
+      recalcularTotais();
+    }
+
+    if (btnAdd) btnAdd.addEventListener('click', () => adicionarLinha(true));
+    if (inpDesc) inpDesc.addEventListener('input', recalcularTotais);
+    if (inpDesp) inpDesp.addEventListener('input', recalcularTotais);
+
+    // Inicia com 1 linha pronta (igual ao Bling)
+    adicionarLinha(false);
+  };
 })();

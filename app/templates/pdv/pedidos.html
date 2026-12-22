@@ -1,7 +1,11 @@
 {% extends 'base_app.html' %}
+{% from 'partials/grade_comercial.html' import grade_comercial %}
 {% block titulo %}Pedidos de Venda{% endblock %}
 {% block conteudo %}
-<h1 style="margin-top:0">Pedidos de Venda</h1>
+<div class="page-header">
+  <h1>Pedidos de Venda</h1>
+  <button type="button" class="btn-destaque" onclick="abrirModal('modal-novo-pedido')">+ Novo Pedido de Venda</button>
+</div>
 
 <form method="get" action="/pedidos" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
   <div class="campo" style="margin:0"><label for="f-codigo">Código específico</label><input id="f-codigo" name="codigo" value="{{ filtro_codigo }}"></div>
@@ -72,4 +76,33 @@
     </tbody>
   </table>
 </div>
+
+<!-- Modal de Novo Pedido de Venda (grade estilo Bling + Pagamento + Lançamento opcional imediato) -->
+<dialog id="modal-novo-pedido" class="kura-modal kura-modal-xl">
+  <form method="post" action="/pedidos">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <div class="modal-head">
+      <h2>Novo Pedido de Venda</h2>
+      <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-novo-pedido')">✕</button>
+    </div>
+    <div class="modal-body">
+      {{ grade_comercial('grade-pedido', mostrar_pagamento=True) }}
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="campo" style="margin-bottom:0">
+          <label for="ped_public_description">Descrição do pedido (pública — opcional)</label>
+          <textarea id="ped_public_description" name="public_description" rows="2"></textarea>
+        </div>
+        <div class="campo" style="margin-bottom:0">
+          <label for="ped_internal_notes">Observações internas (privada — opcional)</label>
+          <textarea id="ped_internal_notes" name="internal_notes" rows="2"></textarea>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn outline" onclick="fecharModal('modal-novo-pedido')">Cancelar</button>
+      <button type="submit" class="btn-destaque">Salvar Pedido de Venda</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}

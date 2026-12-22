@@ -7,10 +7,46 @@ from __future__ import annotations
 
 import secrets
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from . import db, web as W
 
 r = APIRouter(prefix='/_pdv/clientes')
+
+
+@r.get('/buscar')
+def buscar_clientes_api(request: Request, q: str = ''):
+    """Busca rápida em tempo real por Nome ou CPF/CNPJ (usada no autocomplete de Propostas e Pedidos)."""
+    W.exige(request, 'acessar_pdv')
+    inst = request.state.instancia
+    termo = (q or '').strip()[:120]
+    digitos = ''.join(c for c in termo if c.isdigit())
+
+    if not termo:
+        rows = db.todos(
+            inst['banco'],
+            'SELECT id, code, person_type, name, document, is_system_default '
+            'FROM customers WHERE deleted_at IS NULL '
+            'ORDER BY is_system_default DESC, name ASC LIMIT 15',
+        )
+    elif digitos:
+        rows = db.todos(
+            inst['banco'],
+            "SELECT id, code, person_type, name, document, is_system_default "
+            "FROM customers WHERE deleted_at IS NULL "
+            "AND (name ILIKE %s OR regexp_replace(coalesce(document, ''), '\\D', '', 'g') LIKE %s) "
+            "ORDER BY is_system_default DESC, name ASC LIMIT 15",
+            (f'%{termo}%', f'%{digitos}%'),
+        )
+    else:
+        rows = db.todos(
+            inst['banco'],
+            'SELECT id, code, person_type, name, document, is_system_default '
+            'FROM customers WHERE deleted_at IS NULL AND name ILIKE %s '
+            'ORDER BY is_system_default DESC, name ASC LIMIT 15',
+            (f'%{termo}%',),
+        )
+
+    return JSONResponse({'clientes': [dict(x) for x in rows]})
 
 
 def obter_consumidor_final(banco: str) -> dict | None:
