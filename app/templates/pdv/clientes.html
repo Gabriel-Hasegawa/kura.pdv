@@ -1,7 +1,10 @@
 {% extends 'base_app.html' %}
 {% block titulo %}Clientes{% endblock %}
 {% block conteudo %}
-<h1 style="margin-top:0">Clientes (PF e PJ)</h1>
+<div class="page-header">
+  <h1>Clientes (PF e PJ)</h1>
+  <button type="button" class="btn-destaque" onclick="abrirModal('modal-novo-cliente')">+ Novo Cliente</button>
+</div>
 
 <form method="get" action="/clientes" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
   <div class="campo" style="margin:0"><label for="f-codigo">Código específico</label><input id="f-codigo" name="codigo" value="{{ filtro_codigo }}" placeholder="Ex.: CLI-0000"></div>
@@ -9,26 +12,6 @@
   <div class="campo" style="margin:0"><label for="f-data">Data de cadastro</label><input id="f-data" name="data" type="date" value="{{ filtro_data }}"></div>
   <button class="btn" type="submit">Filtrar</button>
 </form>
-
-<div class="card" style="margin-bottom:20px">
-  <h2 style="margin-top:0;font-size:1.05rem">Novo Cliente</h2>
-  <form method="post" action="/clientes" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end">
-    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
-    <div class="campo" style="margin:0">
-      <label for="person_type">Tipo</label>
-      <select id="person_type" name="person_type">
-        <option value="PF">Pessoa Física (PF)</option>
-        <option value="PJ">Pessoa Jurídica (PJ)</option>
-      </select>
-    </div>
-    <div class="campo" style="margin:0"><label for="code">Código (opcional)</label><input id="code" name="code" placeholder="Automático"></div>
-    <div class="campo" style="margin:0"><label for="name">Nome / Razão Social</label><input id="name" name="name" required></div>
-    <div class="campo" style="margin:0"><label for="document">CPF / CNPJ</label><input id="document" name="document"></div>
-    <div class="campo" style="margin:0"><label for="email">E-mail</label><input id="email" name="email" type="email"></div>
-    <div class="campo" style="margin:0"><label for="phone">Telefone</label><input id="phone" name="phone"></div>
-    <button class="btn" type="submit">Cadastrar Cliente</button>
-  </form>
-</div>
 
 <div class="card">
   <h2 style="margin-top:0;font-size:1.05rem">Lista de Clientes</h2>
@@ -71,4 +54,83 @@
     </tbody>
   </table>
 </div>
+
+<!-- Modal de Novo Cliente (apenas Nome é obrigatório; máscaras automáticas de CPF/CNPJ e Telefone) -->
+<dialog id="modal-novo-cliente" class="kura-modal">
+  <form method="post" action="/clientes">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <div class="modal-head">
+      <h2>Novo Cliente</h2>
+      <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-novo-cliente')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="campo">
+          <label for="cli-person-type">Tipo de pessoa</label>
+          <select id="cli-person-type" name="person_type">
+            <option value="PF">Pessoa Física (CPF)</option>
+            <option value="PJ">Pessoa Jurídica (CNPJ)</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="cli-code">Código (opcional)</label>
+          <input id="cli-code" name="code" placeholder="Automático">
+        </div>
+      </div>
+
+      <div class="campo">
+        <label for="cli-name">Nome / Razão Social *</label>
+        <input id="cli-name" name="name" required placeholder="Obrigatório">
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="campo">
+          <label for="cli-document" id="lbl-cli-document">CPF (opcional)</label>
+          <input id="cli-document" name="document" inputmode="numeric" maxlength="14" placeholder="000.000.000-00">
+        </div>
+        <div class="campo">
+          <label for="cli-phone">Telefone (opcional)</label>
+          <input id="cli-phone" name="phone" inputmode="numeric" data-mask="telefone" maxlength="15" placeholder="(00) 00000-0000">
+        </div>
+      </div>
+
+      <div class="campo" style="margin-bottom:0">
+        <label for="cli-email">E-mail (opcional)</label>
+        <input id="cli-email" name="email" type="email" placeholder="cliente@exemplo.com">
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn outline" onclick="fecharModal('modal-novo-cliente')">Cancelar</button>
+      <button type="submit" class="btn-destaque">Cadastrar Cliente</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(function(){
+  const tipo = document.getElementById('cli-person-type');
+  const doc = document.getElementById('cli-document');
+  const lbl = document.getElementById('lbl-cli-document');
+  if (!tipo || !doc) return;
+
+  function aplicarMascaraDoc(){
+    const m = window.KuraMascaras;
+    if (!m) return;
+    if (tipo.value === 'PJ') {
+      lbl.textContent = 'CNPJ (opcional)';
+      doc.placeholder = '00.000.000/0000-00';
+      doc.maxLength = 18;
+      doc.value = m.formatarCNPJ(doc.value);
+    } else {
+      lbl.textContent = 'CPF (opcional)';
+      doc.placeholder = '000.000.000-00';
+      doc.maxLength = 14;
+      doc.value = m.formatarCPF(doc.value);
+    }
+  }
+  tipo.addEventListener('change', aplicarMascaraDoc);
+  doc.addEventListener('input', aplicarMascaraDoc);
+  window.addEventListener('DOMContentLoaded', aplicarMascaraDoc);
+})();
+</script>
 {% endblock %}

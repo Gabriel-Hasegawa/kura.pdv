@@ -24,6 +24,30 @@ def _gerar_codigo_cliente() -> str:
     return 'CLI-' + secrets.token_hex(3).upper()
 
 
+def _formatar_documento(person_type: str, raw: str) -> str | None:
+    d = ''.join(c for c in (raw or '') if c.isdigit())
+    if not d:
+        return None
+    if person_type == 'PF':
+        if len(d) != 11:
+            raise ValueError('CPF inválido: informe exatamente 11 dígitos (000.000.000-00).')
+        return f'{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}'
+    if len(d) != 14:
+        raise ValueError('CNPJ inválido: informe exatamente 14 dígitos (00.000.000/0000-00).')
+    return f'{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}'
+
+
+def _formatar_telefone(raw: str) -> str | None:
+    d = ''.join(c for c in (raw or '') if c.isdigit())[:11]
+    if not d:
+        return None
+    if len(d) == 11:
+        return f'({d[:2]}) {d[2:7]}-{d[7:]}'
+    if len(d) == 10:
+        return f'({d[:2]}) {d[2:6]}-{d[6:]}'
+    return raw.strip()[:30]
+
+
 @r.get('', response_class=HTMLResponse)
 def listar_clientes(request: Request, codigo: str = '', nome: str = '', data: str = ''):
     u = W.exige(request, 'acessar_pdv')
@@ -78,9 +102,12 @@ async def criar_cliente(request: Request):
         return W.ir('/clientes', 'Informe o nome ou razão social do cliente.', request)
 
     code = (f.get('code', '').strip().upper() or _gerar_codigo_cliente())[:30]
-    document = f.get('document', '').strip()[:20] or None
+    try:
+        document = _formatar_documento(person_type, f.get('document', ''))
+    except ValueError as e:
+        return W.ir('/clientes', str(e), request)
     email = f.get('email', '').strip().lower()[:150] or None
-    phone = f.get('phone', '').strip()[:30] or None
+    phone = _formatar_telefone(f.get('phone', ''))
 
     novo = db.exe(
         inst['banco'],

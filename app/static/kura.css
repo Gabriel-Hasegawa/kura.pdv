@@ -76,3 +76,39 @@ a:hover{text-decoration:underline}
 .badge-receber{background:#FEF9C3;color:#854D0E}
 .badge-atrasado{background:#DC2626;color:#FFFFFF}
 .badge-parcial{background:#FECACA;color:#991B1B}
+
+/* Cabeçalho de página com botão de ação em destaque */
+.page-header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.page-header h1{margin:0}
+.btn-destaque{
+  display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:10px;
+  border:none;cursor:pointer;font:inherit;font-weight:700;font-size:.95rem;
+  background:var(--kura-secundaria,#2563EB);color:var(--kura-texto-secundaria,#FFFFFF);
+  box-shadow:0 4px 12px rgba(15,23,42,.14);transition:transform .12s,background .15s,box-shadow .15s;
+}
+.btn-destaque:hover{background:var(--kura-secundaria-escura,#1D4ED8);transform:translateY(-1px);box-shadow:0 6px 16px rgba(15,23,42,.2);text-decoration:none}
+
+/* Modais com fundo escurecido (backdrop) */
+dialog.kura-modal{
+  border:none;border-radius:14px;padding:0;max-width:680px;width:94%;
+  box-shadow:0 24px 60px rgba(15,23,42,.38);background:#FFFFFF;color:#0F172A;
+}
+dialog::backdrop{
+  background:rgba(15,23,42,.62);
+  backdrop-filter:blur(2px);
+}
+.modal-head{
+  display:flex;justify-content:space-between;align-items:center;
+  padding:18px 22px;border-bottom:1px solid #E2E8F0;
+}
+.modal-head h2{margin:0;font-size:1.15rem}
+.modal-close{
+  background:none;border:none;font-size:1.25rem;cursor:pointer;color:#64748B;
+  padding:4px 8px;border-radius:6px;line-height:1;
+}
+.modal-close:hover{background:#F1F5F9;color:#0F172A}
+.modal-body{padding:20px 22px}
+.modal-foot{
+  display:flex;justify-content:flex-end;gap:10px;
+  padding:14px 22px;border-top:1px solid #E2E8F0;background:#F8FAFC;border-radius:0 0 14px 14px;
+}
