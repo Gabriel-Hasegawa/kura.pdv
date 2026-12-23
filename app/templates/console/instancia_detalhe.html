@@ -30,6 +30,7 @@
       <a class="btn outline" href="/">← Voltar</a>
     </div>
 
+    {% if erro %}<div class="erro">{{ erro }}</div>{% endif %}
     {% if sucesso %}<div class="msg">{{ sucesso }}</div>{% endif %}
     {% if link_convite %}
       <div class="card" style="margin-bottom:18px;background:#FFFBEB;border-color:#FDE68A">
@@ -46,9 +47,10 @@
         <p style="font-size:.88rem;color:#475569">
           Cria/atualiza o banco <code>{{ inst.banco }}</code> neste mesmo servidor e ativa imediatamente os subdomínios configurados.
         </p>
-        <form method="post" action="/instancias/{{ inst.id }}/implantar-local">
+        <form id="form-implantar-local" method="post" action="/instancias/{{ inst.id }}/implantar-local">
           <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
-          <button class="btn" style="width:100%" type="submit">Implantar no ambiente atual</button>
+          <input type="hidden" id="campo-confirmar-reimplantacao" name="confirmar_reimplantacao" value="0">
+          <button id="btn-implantar-local" class="btn" style="width:100%" type="submit">Implantar no ambiente atual</button>
         </form>
         {% if url_pdv %}
           <div style="margin-top:12px;font-size:.86rem;display:flex;flex-direction:column;gap:4px">
@@ -126,5 +128,119 @@
     </details>
   </main>
 </div>
+
+<!-- Modal de Diagnóstico e Confirmação de Implantação no Mesmo Ambiente -->
+<dialog id="modal-implantar-local" class="kura-modal" style="max-width:600px">
+  <div class="kura-modal-head">
+    <h2 id="modal-imp-titulo" style="margin:0;font-size:1.1rem">Verificação do Ambiente Atual</h2>
+    <button type="button" class="kura-modal-x" onclick="document.getElementById('modal-implantar-local').close()" aria-label="Fechar">✕</button>
+  </div>
+  <div class="kura-modal-body" id="modal-imp-corpo" style="font-size:.92rem;line-height:1.5"></div>
+  <div class="kura-modal-foot" style="display:flex;justify-content:flex-end;gap:10px;padding:14px 20px;border-top:1px solid #E2E8F0">
+    <button type="button" class="btn outline" onclick="document.getElementById('modal-implantar-local').close()">Cancelar</button>
+    <button type="button" id="btn-confirmar-implantar-local" class="btn-destaque">Confirmar implantação neste ambiente</button>
+  </div>
+</dialog>
+
+<script>
+(function(){
+  const form = document.getElementById('form-implantar-local');
+  const btn = document.getElementById('btn-implantar-local');
+  const campoConf = document.getElementById('campo-confirmar-reimplantacao');
+  const modal = document.getElementById('modal-implantar-local');
+  const titulo = document.getElementById('modal-imp-titulo');
+  const corpo = document.getElementById('modal-imp-corpo');
+  const btnConf = document.getElementById('btn-confirmar-implantar-local');
+
+  function esc(s){
+    return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function abrirModalDiagnostico(d){
+    const blocos = [];
+    if (d.bloqueado) {
+      titulo.textContent = 'Implantação Bloqueada — Conflito de Domínio/Banco';
+    } else if (d.sistema_existente) {
+      titulo.textContent = 'Sistema Já Existente — Confirmar Implantação';
+    } else {
+      titulo.textContent = 'Aviso de Convergência de Domínios';
+    }
+
+    if (d.sistema_existente) {
+      blocos.push(
+        '<div style="background:#FFFBEB;border:1px solid #F59E0B;border-radius:8px;padding:12px;margin-bottom:12px">' +
+        '<strong>Sistema já encontrado neste ambiente:</strong><br>' +
+        'O banco <code>' + esc(d.banco) + '</code> já existe neste servidor ' +
+        '(<strong>' + Number(d.usuarios_count || 0) + '</strong> usuário(s) e ' +
+        '<strong>' + Number(d.pedidos_count || 0) + '</strong> pedido(s) registrados).<br>' +
+        '<small style="color:#92400E">Reimplantar reaplicará as migrations idempotentes sem apagar dados existentes, mas confirme se deseja realmente agir sobre esta instância neste servidor.</small>' +
+        '</div>'
+      );
+    }
+
+    if (d.conflitos_criticos && d.conflitos_criticos.length) {
+      blocos.push(
+        '<div style="background:#FEF2F2;border:1px solid #EF4444;border-radius:8px;padding:12px;margin-bottom:12px;color:#991B1B">' +
+        '<strong>Conflitos críticos detectados (bloqueante):</strong><ul style="margin:6px 0 0 18px;padding:0">' +
+        d.conflitos_criticos.map(x => '<li>' + esc(x) + '</li>').join('') +
+        '</ul></div>'
+      );
+    }
+
+    if (d.ambiguidades && d.ambiguidades.length) {
+      blocos.push(
+        '<div style="background:#FEFCE8;border:1px solid #EAB308;border-radius:8px;padding:12px;margin-bottom:12px;color:#854D0E">' +
+        '<strong>Ambiguidades / Convergência de domínios:</strong><ul style="margin:6px 0 0 18px;padding:0">' +
+        d.ambiguidades.map(x => '<li>' + esc(x) + '</li>').join('') +
+        '</ul></div>'
+      );
+    } else if (!d.bloqueado) {
+      blocos.push(
+        '<div style="background:#F0FDF4;border:1px solid #22C55E;border-radius:8px;padding:10px 12px;margin-bottom:12px;color:#166534">' +
+        '<strong>Domínios verificados:</strong> <code>' + esc((d.dominios_verificados || []).join('</code> · <code>')) + '</code> — nenhuma ambiguidade ou conflito com outras instâncias neste ambiente.' +
+        '</div>'
+      );
+    }
+
+    corpo.innerHTML = blocos.join('');
+    btnConf.style.display = d.bloqueado ? 'none' : 'inline-flex';
+    if (!modal.open) modal.showModal();
+  }
+
+  btnConf.addEventListener('click', function(){
+    campoConf.value = '1';
+    modal.close();
+    form.submit();
+  });
+
+  form.addEventListener('submit', async function(ev){
+    if (campoConf.value === '1') return;
+    ev.preventDefault();
+    const textoOrig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Verificando ambiente e domínios...';
+    try {
+      const resp = await fetch('/instancias/{{ inst.id }}/verificar-ambiente', { credentials: 'same-origin' });
+      if (!resp.ok) { form.submit(); return; }
+      const diag = await resp.json();
+      if (diag.precisa_confirmacao || diag.bloqueado) {
+        abrirModalDiagnostico(diag);
+      } else {
+        campoConf.value = '1';
+        form.submit();
+      }
+    } catch (_) {
+      form.submit();
+    } finally {
+      btn.disabled = false;
+      btn.textContent = textoOrig;
+    }
+  });
+
+  {% if diagnostico_modal %}
+  abrirModalDiagnostico({{ diagnostico_modal | tojson }});
+  {% endif %}
+})();
+</script>
 </body>
 </html>

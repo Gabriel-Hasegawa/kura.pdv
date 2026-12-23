@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from . import acesso as AC, ativacao as AT, config, convites as CV, db, licenca as LIC, provision, tema as T, web as W
 from .catalogo import MODULOS, MODULOS_CHECKLIST
 
@@ -307,18 +307,180 @@ def detalhe_instancia(request: Request, iid: int):
     )
 
 
+def _diagnosticar_ambiente_local(inst: dict) -> dict:
+    """Consulta o ambiente atual antes de implantar localmente:
+    1. Verifica se já existe sistema/banco criado neste servidor (com contagem de usuários/pedidos);
+    2. Detecta conflitos críticos de domínio ou banco com outras instâncias ou com o painel `kura`;
+    3. Detecta ambiguidades/convergências de domínios (ex.: subdomínios sobrepostos ou .env local).
+    """
+    conflitos_criticos: list[str] = []
+    ambiguidades: list[str] = []
+
+    dom_base = (inst.get('dominio_base') or '').strip().lower()
+    dom_pdv = (inst.get('dominio_pdv') or '').strip().lower()
+    dom_adm = (inst.get('dominio_admin') or '').strip().lower()
+    meus_doms = {d for d in (dom_base, dom_pdv, dom_adm) if d}
+
+    # 1. Verifica se o banco local já existe no PostgreSQL deste ambiente
+    info_db = {'banco_existe': False, 'usuarios_count': 0, 'pedidos_count': 0}
+    try:
+        info_db = provision.inspecionar_banco_local(inst['banco'])
+    except Exception:
+        pass
+
+    # 2. Verifica conflito com o domínio do próprio painel central `kura`
+    dom_consola = (config.DOMINIO_KURA or '').strip().lower()
+    if dom_consola and dom_consola in meus_doms:
+        conflitos_criticos.append(
+            f"O domínio {dom_consola} coincide com o domínio do painel central kura neste servidor."
+        )
+
+    # 3. Consulta outras instâncias cadastradas na plataforma para detectar duplicidade ou convergência
+    outras = db.todos(
+        db.PLATAFORMA,
+        'SELECT id, slug, nome, dominio_base, dominio_pdv, dominio_admin, banco, ativo '
+        'FROM instancias WHERE id <> %s',
+        (inst['id'],),
+    )
+    for o in outras:
+        o_base = (o.get('dominio_base') or '').strip().lower()
+        o_pdv = (o.get('dominio_pdv') or '').strip().lower()
+        o_adm = (o.get('dominio_admin') or '').strip().lower()
+        outros_doms = {d for d in (o_base, o_pdv, o_adm) if d}
+
+        iguais = sorted(meus_doms & outros_doms)
+        if iguais:
+            conflitos_criticos.append(
+                f"Conflito exato de domínio ({', '.join(iguais)}) já utilizado pela instância "
+                f"'{o['nome']}' ({o['slug']})."
+            )
+        elif dom_base and o_base and (dom_base.endswith('.' + o_base) or o_base.endswith('.' + dom_base)):
+            ambiguidades.append(
+                f"Convergência de subdomínios detectada: '{dom_base}' compartilha hierarquia DNS "
+                f"com '{o_base}' (instância '{o['nome']}'). Verifique o roteamento Nginx/DNS."
+            )
+
+        if (o.get('banco') or '').strip().lower() == (inst.get('banco') or '').strip().lower():
+            conflitos_criticos.append(
+                f"O banco de dados '{inst['banco']}' já está associado à instância '{o['nome']}' ({o['slug']})."
+            )
+
+    # 4. Verifica se o .env local já define outra instância padrão usando os mesmos domínios
+    env_inst = (config.INSTANCIA or '').strip().lower()
+    env_pdv = (config.DOMINIO_PDV or '').strip().lower()
+    env_adm = (config.DOMINIO_ADMIN or '').strip().lower()
+    if env_inst and env_inst != (inst.get('slug') or '').strip().lower():
+        if env_pdv and env_pdv in {dom_pdv, dom_adm}:
+            ambiguidades.append(
+                f"O domínio '{env_pdv}' também está fixado no .env local para a instância '{env_inst}'."
+            )
+        if env_adm and env_adm in {dom_pdv, dom_adm}:
+            ambiguidades.append(
+                f"O domínio '{env_adm}' também está fixado no .env local para a instância '{env_inst}'."
+            )
+
+    if config.PAPEL == 'gestao':
+        ambiguidades.append(
+            "Este servidor está configurado como PAPEL=gestao (apenas painel central kura). "
+            "Para clientes em produção, prefira a opção 2 (VPS dedicada)."
+        )
+
+    sistema_existente = bool(info_db.get('banco_existe'))
+    bloqueado = len(conflitos_criticos) > 0
+    precisa_confirmacao = sistema_existente or len(ambiguidades) > 0 or bloqueado
+
+    return {
+        'sistema_existente': sistema_existente,
+        'banco_existe': sistema_existente,
+        'banco': inst['banco'],
+        'usuarios_count': int(info_db.get('usuarios_count', 0)),
+        'pedidos_count': int(info_db.get('pedidos_count', 0)),
+        'conflitos_criticos': conflitos_criticos,
+        'ambiguidades': ambiguidades,
+        'bloqueado': bloqueado,
+        'precisa_confirmacao': precisa_confirmacao,
+        'dominios_verificados': [dom_pdv, dom_adm],
+    }
+
+
+@r.get('/instancias/{iid}/verificar-ambiente')
+def verificar_ambiente_local(request: Request, iid: int):
+    """Retorna diagnóstico JSON do ambiente atual antes da implantação local."""
+    _exige_gestor(request)
+    inst = db.um(db.PLATAFORMA, 'SELECT * FROM instancias WHERE id = %s', (iid,))
+    if not inst:
+        raise HTTPException(404, 'Instância não encontrada.')
+    return JSONResponse(_diagnosticar_ambiente_local(inst))
+
+
 @r.post('/instancias/{iid}/implantar-local', response_class=HTMLResponse)
 async def implantar_local(request: Request, iid: int):
-    """Opção 1: Implanta/atualiza a instância no ambiente atual (PAPEL=tudo)."""
+    """Opção 1: Implanta/atualiza a instância no ambiente atual (PAPEL=tudo),
+    exigindo confirmação em modal caso já exista sistema ou convergência de domínios."""
     g = _exige_gestor(request)
-    await W.ler_form(request)
+    f = await W.ler_form(request)
     inst = db.um(db.PLATAFORMA, 'SELECT * FROM instancias WHERE id = %s', (iid,))
     if not inst:
         raise HTTPException(404, 'Instância não encontrada.')
 
-    provision.preparar_instancia(inst['banco'])
     mods = _modulos_da_instancia(iid)
     lic = LIC.gerar_licenca(inst['slug'], inst['max_users'], mods)
+    diag = _diagnosticar_ambiente_local(inst)
+    confirmado = f.get('confirmar_reimplantacao') == '1'
+
+    # Bloqueio rígido em caso de conflito exato de domínio/banco com outra instância ou com o painel kura
+    if diag['bloqueado']:
+        return W.templates.TemplateResponse(
+            request,
+            'console/instancia_detalhe.html',
+            {
+                'request': request,
+                'gestor': g,
+                'inst': inst,
+                'modulos_checklist': MODULOS_CHECKLIST,
+                'modulos_selecionados': mods,
+                'sucesso': '',
+                'erro': 'Implantação bloqueada por conflito crítico de domínio/banco neste ambiente.',
+                'diagnostico_modal': diag,
+                'link_convite': '',
+                'env_gerado': LIC.gerar_env_instancia(inst, mods, lic),
+                'vhost_gerado': AT.bloco_instancia(inst['dominio_base']),
+                'script_vps': '',
+                'modo_escolhido': 'local',
+            },
+            status_code=409,
+        )
+
+    # Se já existe sistema neste ambiente ou há ambiguidade de domínios, exige confirmação explícita
+    if diag['precisa_confirmacao'] and not confirmado:
+        return W.templates.TemplateResponse(
+            request,
+            'console/instancia_detalhe.html',
+            {
+                'request': request,
+                'gestor': g,
+                'inst': inst,
+                'modulos_checklist': MODULOS_CHECKLIST,
+                'modulos_selecionados': mods,
+                'sucesso': '',
+                'erro': '',
+                'diagnostico_modal': diag,
+                'link_convite': '',
+                'env_gerado': LIC.gerar_env_instancia(inst, mods, lic),
+                'vhost_gerado': AT.bloco_instancia(inst['dominio_base']),
+                'script_vps': '',
+                'modo_escolhido': 'local',
+            },
+        )
+
+    provision.preparar_instancia(inst['banco'])
+    acao_txt = (
+        f"Reimplantação local confirmada da instância {inst['slug']} ({inst['dominio_pdv']})"
+        if diag['sistema_existente']
+        else f"Implantação local da instância {inst['slug']} ({inst['dominio_pdv']})"
+    )
+    db.exe(db.PLATAFORMA, 'INSERT INTO log_console (quem, acao) VALUES (%s, %s)', (g['nome'], acao_txt))
+
     porta = f":{config.env('APP_PORT', '8000')}" if not config.COOKIE_SEGURO else ''
     esq = 'http' if not config.COOKIE_SEGURO else 'https'
     url_pdv = f"{esq}://{inst['dominio_pdv']}{porta}"

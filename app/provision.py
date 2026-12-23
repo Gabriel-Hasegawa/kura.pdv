@@ -33,6 +33,26 @@ def criar_banco(nome: str) -> None:
             print('banco criado:', nome_ok)
 
 
+def inspecionar_banco_local(nome: str) -> dict:
+    """Verifica se o banco já existe neste ambiente PostgreSQL e retorna contagens básicas."""
+    nome_ok = validar_nome_banco(nome)
+    info = {'banco_existe': False, 'usuarios_count': 0, 'pedidos_count': 0}
+    with psycopg.connect(config.dsn('postgres'), autocommit=True) as c:
+        existe = c.execute('SELECT 1 FROM pg_database WHERE datname = %s', (nome_ok,)).fetchone()
+    if not existe:
+        return info
+    info['banco_existe'] = True
+    try:
+        with psycopg.connect(config.dsn(nome_ok), autocommit=True) as ci:
+            row_u = ci.execute('SELECT COUNT(*) FROM users').fetchone()
+            info['usuarios_count'] = int(row_u[0]) if row_u else 0
+            row_p = ci.execute('SELECT COUNT(*) FROM sales_orders WHERE deleted_at IS NULL').fetchone()
+            info['pedidos_count'] = int(row_p[0]) if row_p else 0
+    except Exception:
+        pass
+    return info
+
+
 def aplicar(banco: str, migracoes: list[Path]) -> None:
     banco_ok = validar_nome_banco(banco)
     with psycopg.connect(config.dsn(banco_ok), autocommit=True) as c:
