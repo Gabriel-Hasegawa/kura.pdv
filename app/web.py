@@ -80,6 +80,19 @@ def ir(url: str, msg: str = '', request: Request | None = None) -> RedirectRespo
 # ---------- Resolução de instância e roteamento por subdomínio ----------
 
 def _instancia_env_padrao() -> dict:
+    from . import licenca as LIC
+    mods = set(config.MODULOS_ATIVOS)
+    limite = config.MAX_USERS
+    # Trava real de assinatura HMAC em runtime para VPS dedicada (PAPEL=no)
+    if config.PAPEL == 'no' and config.LICENCA_ASSINATURA:
+        if not LIC.validar_licenca_ativa(
+            config.INSTANCIA or 'padrao',
+            config.MAX_USERS,
+            config.MODULOS_ATIVOS,
+            config.LICENCA_ASSINATURA,
+        ):
+            mods = set(config.MODULOS_BASICOS)
+            limite = 0
     return {
         'id': 0,
         'slug': config.INSTANCIA or 'padrao',
@@ -87,8 +100,8 @@ def _instancia_env_padrao() -> dict:
         'dominio_pdv': config.DOMINIO_PDV.lower(),
         'dominio_admin': config.DOMINIO_ADMIN.lower(),
         'banco': db.INSTANCIA_PADRAO,
-        'max_users': config.MAX_USERS,
-        'modulos_ativos': set(config.MODULOS_ATIVOS),
+        'max_users': limite,
+        'modulos_ativos': mods,
         'logo_url': config.TEMA_LOGO_URL,
         'cor_primaria': config.TEMA_COR_PRIMARIA,
         'cor_secundaria': config.TEMA_COR_SECUNDARIA,
@@ -146,7 +159,7 @@ class RoteadorPorDominio:
         if scope['type'] != 'http':
             return await self.app(scope, receive, send)
         path = scope['path']
-        if path.startswith('/static/') or path == '/saude':
+        if path.startswith('/static/') or path.startswith('/midia/') or path == '/saude':
             return await self.app(scope, receive, send)
 
         host = dict(scope.get('headers') or []).get(b'host', b'').decode().split(':')[0].lower()

@@ -36,7 +36,7 @@
       </div>
     {% endif %}
 
-    <form method="post" action="/instancias/nova" class="card">
+    <form method="post" action="/instancias/nova" enctype="multipart/form-data" class="card">
       <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
 
       <h2 style="margin-top:0;font-size:1.05rem">1. Identificação e Domínio</h2>
@@ -62,8 +62,18 @@
       </div>
 
       <h2 style="font-size:1.05rem">3. Tema Dinâmico (Imutável na VPS)</h2>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
-        <div class="campo"><label for="logo_url">URL da Logo</label><input id="logo_url" name="logo_url" value="/static/img/logo-padrao.svg"></div>
+      <div class="card" style="background:#F8FAFC;margin-bottom:14px;padding:14px">
+        <label for="logo_file" style="font-weight:700;display:block;margin-bottom:6px">Logo da Empresa (selecionar arquivo do computador)</label>
+        <p style="font-size:.84rem;color:#475569;margin:0 0 10px">
+          Envie a logomarca em <strong>PNG, SVG, JPG ou WEBP</strong> (até 2 MB, preferencialmente fundo transparente).
+          Ela será salva e enviada automaticamente junto na implantação da VPS dedicada.
+        </p>
+        <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+          <input id="logo_file" name="logo_file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml">
+          <img id="logo-preview" src="/static/img/logo-padrao.svg" alt="Preview da logo" style="height:44px;max-width:180px;object-fit:contain;background:#FFFFFF;border:1px solid #CBD5E1;border-radius:8px;padding:4px 8px">
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
         <div class="campo"><label for="cor_primaria">Cor Base 1 (Primária)</label><input id="cor_primaria" name="cor_primaria" type="color" value="#0F2C59" style="height:42px"></div>
         <div class="campo"><label for="cor_secundaria">Cor Base 2 (Secundária)</label><input id="cor_secundaria" name="cor_secundaria" type="color" value="#2563EB" style="height:42px"></div>
       </div>
@@ -99,9 +109,20 @@
         <div class="campo"><label for="sa_email">E-mail</label><input id="sa_email" name="sa_email" type="email" required></div>
       </div>
 
-      <button class="btn" type="submit">Criar Instância e Disparar Convite</button>
+      <button class="btn-destaque" type="submit">Criar Instância e Escolher Implantação →</button>
     </form>
   </main>
 </div>
+<script>
+(function(){
+  const inp = document.getElementById('logo_file');
+  const prev = document.getElementById('logo-preview');
+  if (!inp || !prev) return;
+  inp.addEventListener('change', () => {
+    const f = inp.files && inp.files[0];
+    if (f) prev.src = URL.createObjectURL(f);
+  });
+})();
+</script>
 </body>
 </html>

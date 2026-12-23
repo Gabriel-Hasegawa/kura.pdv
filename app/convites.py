@@ -16,8 +16,15 @@ CONVITE_DIAS = 7
 
 
 def link_primeiro_acesso(dominio: str, tok: str) -> str:
-    esquema = 'http' if dominio.split(':')[0].endswith('.localhost') else 'https'
-    return f'{esquema}://{dominio}/auth/primeiro-acesso?t={tok}'
+    host_sem_porta = dominio.split(':')[0].lower()
+    usar_http = (not config.COOKIE_SEGURO) or host_sem_porta.endswith(('.localhost', '.nip.io'))
+    esquema = 'http' if usar_http else 'https'
+    porta = ''
+    if usar_http and ':' not in dominio:
+        app_port = config.env('APP_PORT', '8000')
+        if app_port and app_port not in ('80', '443') and not host_sem_porta.endswith('.localhost'):
+            porta = f':{app_port}'
+    return f'{esquema}://{dominio}{porta}/auth/primeiro-acesso?t={tok}'
 
 
 def contar_usuarios_ativos(banco: str) -> int:

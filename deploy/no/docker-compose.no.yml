@@ -1,0 +1,18 @@
+# Sobreposição do docker-compose.yml para VPS dedicada de cliente (PAPEL=no).
+# Espelhado em portal.gestao/deploy/no/docker-compose.no.yml.
+# Uso: COMPOSE_FILE=docker-compose.yml:deploy/no/docker-compose.no.yml docker compose up -d --build
+services:
+  app:
+    # Em produção na VPS dedicada, o tráfego externo entra apenas pelo Nginx/HTTPS (porta 80/443)
+    ports: !reset []
+
+  db:
+    environment:
+      POSTGRES_DB: ${PG_DB_INSTANCIA:-kura_instancia}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-kura} -d ${PG_DB_INSTANCIA:-kura_instancia}"]
+
+networks:
+  proxy:
+    external: true
+    name: ${REDE_PROXY:-kura-proxy}

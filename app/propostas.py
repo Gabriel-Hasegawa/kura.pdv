@@ -240,9 +240,9 @@ async def converter_em_pedido(request: Request, pid: int):
         banco,
         'INSERT INTO sales_orders '
         '(code, origin, proposal_id, customer_id, user_id, public_description, internal_notes, '
-        ' payment_type, discount_amount, other_expenses, items_total, total_amount, '
+        ' payment_type, planned_payments, discount_amount, other_expenses, items_total, total_amount, '
         ' status, financial_status, stock_status, fiscal_status) '
-        'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id, code',
+        'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id, code',
         (
             _codigo_pedido(),
             'PROPOSAL',
@@ -251,7 +251,8 @@ async def converter_em_pedido(request: Request, pid: int):
             u['id'],
             prop['public_description'],
             prop['internal_notes'],
-            None,  # Forma de pagamento definida no Pedido antes de Lançar contas
+            None,
+            Jsonb(prop.get('planned_payments') or []),
             prop['discount_amount'],
             prop['other_expenses'],
             prop['items_total'],

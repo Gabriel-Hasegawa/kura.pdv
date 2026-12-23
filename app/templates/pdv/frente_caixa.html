@@ -6,11 +6,16 @@
 <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:20px;align-items:start">
   <div class="card">
     <h2 style="margin-top:0;font-size:1.05rem">Adicionar Itens Rápidos</h2>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">
+    <div class="campo" style="margin-bottom:14px">
+      <label for="pdv-busca-item">Buscar por código, nome ou bipar GTIN (código de barras + Enter)</label>
+      <input id="pdv-busca-item" type="text" placeholder="Digite ou bipe o código de barras e pressione Enter..." autocomplete="off">
+    </div>
+    <div id="pdv-catalogo-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">
       {% for it in catalogo %}
         <button
           type="button"
-          class="card"
+          class="card pdv-item-btn"
+          data-busca="{{ (it.code ~ ' ' ~ it.name ~ ' ' ~ (it.gtin or ''))|lower|e }}"
           style="text-align:left;cursor:pointer;padding:12px"
           onclick="pdvAdicionar({id:{{ it.id }}, code:'{{ it.code|e }}', name:'{{ it.name|e }}', price:{{ it.sale_price }}})"
         >
@@ -81,5 +86,33 @@ function pdvAdicionar(it){
   else pdvCarrinho.push({item_id: it.id, code: it.code, description: it.name, quantity: 1, unit_price: it.price});
   pdvRender();
 }
+
+(function(){
+  const inp = document.getElementById('pdv-busca-item');
+  if (!inp) return;
+  inp.addEventListener('input', () => {
+    const q = inp.value.trim().toLowerCase();
+    document.querySelectorAll('.pdv-item-btn').forEach(btn => {
+      btn.style.display = (!q || btn.dataset.busca.includes(q)) ? '' : 'none';
+    });
+  });
+  inp.addEventListener('keydown', async (ev) => {
+    if (ev.key !== 'Enter') return;
+    ev.preventDefault();
+    const q = inp.value.trim();
+    if (!q) return;
+    try {
+      const res = await fetch(`/itens/buscar?q=${encodeURIComponent(q)}`, { credentials: 'same-origin' });
+      const data = await res.json();
+      const lista = data.itens || [];
+      if (lista.length) {
+        const exato = lista.find(x => (x.gtin && x.gtin === q) || x.code.toLowerCase() === q.toLowerCase()) || lista[0];
+        pdvAdicionar({id: exato.id, code: exato.code, name: exato.name, price: exato.sale_price});
+        inp.value = '';
+        document.querySelectorAll('.pdv-item-btn').forEach(btn => { btn.style.display = ''; });
+      }
+    } catch (_e) {}
+  });
+})();
 </script>
 {% endblock %}

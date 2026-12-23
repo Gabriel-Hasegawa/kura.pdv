@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Implantar {{ inst.nome }} — kura</title>
+  <link rel="stylesheet" href="{{ estatico('kura.css') }}">
+</head>
+<body>
+<div class="kura-shell nav-top">
+  <nav class="kura-nav">
+    <a class="kura-brand" href="/">kura · Painel Central</a>
+    <div class="kura-nav-links">
+      <a class="kura-nav-item" href="/">Instâncias</a>
+      <a class="kura-nav-item" href="/instancias/nova">+ Nova Instância</a>
+    </div>
+    <a class="kura-nav-suporte" href="/sair">Sair ({{ gestor.nome }})</a>
+  </nav>
+  <main class="kura-main" style="max-width:1020px">
+    <div class="page-header">
+      <div style="display:flex;align-items:center;gap:14px">
+        {% if inst.logo_url %}<img src="{{ inst.logo_url }}" alt="{{ inst.nome }}" style="height:44px;max-width:160px;object-fit:contain;background:#FFF;border:1px solid #E2E8F0;border-radius:8px;padding:4px 8px">{% endif %}
+        <div>
+          <h1 style="margin:0">{{ inst.nome }} <small style="color:#64748B;font-size:.9rem">({{ inst.slug }})</small></h1>
+          <small style="color:#475569">
+            <code>{{ inst.dominio_pdv }}</code> · <code>{{ inst.dominio_admin }}</code> · Até {{ inst.max_users }} usuários ·
+            Fonte: {{ inst.fonte }} · Navbar: <code>{{ inst.navbar_posicao }}</code>
+          </small>
+        </div>
+      </div>
+      <a class="btn outline" href="/">← Voltar</a>
+    </div>
+
+    {% if sucesso %}<div class="msg">{{ sucesso }}</div>{% endif %}
+    {% if link_convite %}
+      <div class="card" style="margin-bottom:18px;background:#FFFBEB;border-color:#FDE68A">
+        <strong>Link de primeiro acesso do SUPER_ADMIN (SMTP não configurado — exibido uma única vez):</strong>
+        <div style="margin-top:6px;word-break:break-all"><a href="{{ link_convite }}" target="_blank" rel="noopener"><code>{{ link_convite }}</code></a></div>
+      </div>
+    {% endif %}
+
+    <h2 style="font-size:1.1rem;margin-bottom:12px">Escolha onde implantar esta instância</h2>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:24px;align-items:start">
+      <!-- Opção 1: Ambiente Atual -->
+      <div class="card" style="border:2px solid {% if modo_escolhido == 'local' %}var(--kura-secundaria){% else %}#E2E8F0{% endif %}">
+        <h3 style="margin-top:0">1. Implantar no ambiente atual</h3>
+        <p style="font-size:.88rem;color:#475569">
+          Cria/atualiza o banco <code>{{ inst.banco }}</code> neste mesmo servidor e ativa imediatamente os subdomínios configurados.
+        </p>
+        <form method="post" action="/instancias/{{ inst.id }}/implantar-local">
+          <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+          <button class="btn" style="width:100%" type="submit">Implantar no ambiente atual</button>
+        </form>
+        {% if url_pdv %}
+          <div style="margin-top:12px;font-size:.86rem;display:flex;flex-direction:column;gap:4px">
+            <a href="{{ url_pdv }}" target="_blank" rel="noopener">Abrir PDV: <code>{{ url_pdv }}</code> ↗</a>
+            <a href="{{ url_admin }}" target="_blank" rel="noopener">Abrir Admin: <code>{{ url_admin }}</code> ↗</a>
+          </div>
+        {% endif %}
+      </div>
+
+      <!-- Opção 2: VPS Dedicada -->
+      <div class="card" style="border:2px solid {% if modo_escolhido == 'vps' %}var(--kura-secundaria){% else %}#E2E8F0{% endif %}">
+        <h3 style="margin-top:0">2. Implantar em VPS dedicada (100% autônoma)</h3>
+        <p style="font-size:.88rem;color:#475569">
+          Coleta os dados da VPS do cliente e gera um script autocontido levando todas as cores, fonte, Navbar, logo enviada pelo PC, módulos e licença HMAC.
+        </p>
+        <form method="post" action="/instancias/{{ inst.id }}/gerar-vps">
+          <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+          <div class="campo"><label for="email_ssl">E-mail para SSL (Let's Encrypt) *</label><input id="email_ssl" name="email_ssl" type="email" required placeholder="infra@empresa.com.br"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div class="campo"><label for="suporte_email">E-mail de Suporte</label><input id="suporte_email" name="suporte_email" type="email" placeholder="suporte@suaempresa.com"></div>
+            <div class="campo"><label for="suporte_whatsapp">WhatsApp Suporte (DDI+DDD+Nº)</label><input id="suporte_whatsapp" name="suporte_whatsapp" placeholder="5511999999999"></div>
+          </div>
+          <details style="margin-bottom:12px">
+            <summary style="cursor:pointer;font-size:.86rem;font-weight:600;color:#475569">Configuração SMTP e Repositório (opcional)</summary>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+              <div class="campo" style="margin:0"><label>SMTP Host</label><input name="smtp_host" placeholder="smtp.seudominio.com"></div>
+              <div class="campo" style="margin:0"><label>SMTP Porta</label><input name="smtp_port" value="587"></div>
+              <div class="campo" style="margin:0"><label>SMTP Usuário</label><input name="smtp_user"></div>
+              <div class="campo" style="margin:0"><label>SMTP Senha</label><input name="smtp_password" type="password"></div>
+            </div>
+            <div class="campo" style="margin-top:8px"><label>Repositório Git</label><input name="repo_url" value="https://github.com/Gabriel-Hasegawa/kura.pdv.git"></div>
+          </details>
+          <div style="display:flex;gap:8px">
+            <button class="btn-destaque" style="flex:1" type="submit">Gerar Script VPS</button>
+            <button class="btn outline" type="submit" name="download" value="1">Baixar .sh</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    {% if script_vps %}
+      <div class="card" style="margin-bottom:20px">
+        <h2 style="margin-top:0;font-size:1.05rem">Script Autocontido da VPS Dedicada (<code>instalar-{{ inst.slug }}.sh</code>)</h2>
+        <p style="font-size:.86rem;color:#475569">Execute como <code>root</code> na VPS do cliente. Já inclui o <code>.env</code> assinado, logo em Base64, Nginx + Certbot SSL e Docker Compose:</p>
+        <pre style="background:#0F172A;color:#E2E8F0;padding:14px;border-radius:8px;overflow:auto;max-height:360px">{{ script_vps }}</pre>
+      </div>
+    {% endif %}
+
+    <details class="card">
+      <summary style="cursor:pointer;font-weight:700">Ver <code>.env</code> completo e Vhost Nginx de referência</summary>
+      <h3 style="font-size:.95rem">Arquivo <code>.env</code></h3>
+      <pre style="background:#0F172A;color:#E2E8F0;padding:12px;border-radius:8px;overflow:auto">{{ env_gerado }}</pre>
+      <h3 style="font-size:.95rem">Vhost Nginx (<code>pdv.*</code> e <code>admin.*</code>)</h3>
+      <pre style="background:#0F172A;color:#E2E8F0;padding:12px;border-radius:8px;overflow:auto">{{ vhost_gerado }}</pre>
+    </details>
+  </main>
+</div>
+</body>
+</html>

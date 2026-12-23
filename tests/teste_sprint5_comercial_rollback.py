@@ -163,13 +163,18 @@ class FakeDBSprint5:
                     'fiscal_status': params[14], 'created_at': datetime.now(timezone.utc), 'deleted_at': None,
                 }
             else:
+                has_pp = 'planned_payments' in s
+                off = 1 if has_pp else 0
                 rec = {
                     'id': oid, 'code': params[0], 'origin': params[1], 'proposal_id': params[2],
                     'customer_id': params[3], 'user_id': params[4], 'public_description': params[5],
-                    'internal_notes': params[6], 'payment_type': params[7], 'discount_amount': params[8],
-                    'other_expenses': params[9], 'items_total': params[10], 'total_amount': params[11],
-                    'status': params[12], 'financial_status': params[13], 'stock_status': params[14],
-                    'fiscal_status': params[15], 'created_at': datetime.now(timezone.utc), 'deleted_at': None,
+                    'internal_notes': params[6], 'payment_type': params[7],
+                    'planned_payments': (params[8].obj if hasattr(params[8], 'obj') else params[8]) if has_pp else [],
+                    'discount_amount': params[8 + off], 'other_expenses': params[9 + off],
+                    'items_total': params[10 + off], 'total_amount': params[11 + off],
+                    'status': params[12 + off], 'financial_status': params[13 + off],
+                    'stock_status': params[14 + off], 'fiscal_status': params[15 + off],
+                    'created_at': datetime.now(timezone.utc), 'deleted_at': None,
                 }
             self.sales_orders.append(rec)
             return dict(rec)

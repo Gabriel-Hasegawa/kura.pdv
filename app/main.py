@@ -8,8 +8,9 @@ Um único código atende:
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from . import auth_rotas, config
@@ -53,6 +54,21 @@ app.include_router(exclusao_2fa.r)
 @app.get('/saude')
 def saude():
     return {'ok': True, 'plataforma': config.NOME_PLATAFORMA}
+
+
+_SLUG_MIDIA_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,50}$')
+_ARQ_MIDIA_RE = re.compile(r'^logo\.(png|jpg|jpeg|webp|svg)$')
+
+
+@app.get('/midia/{slug}/{arquivo}')
+def servir_midia(slug: str, arquivo: str):
+    """Serve logos enviadas pelo PC no painel kura (blindado contra Path Traversal)."""
+    if not _SLUG_MIDIA_RE.fullmatch(slug) or not _ARQ_MIDIA_RE.fullmatch(arquivo):
+        raise HTTPException(404, 'Arquivo não encontrado.')
+    caminho = Path(config.DADOS_DIR) / slug / arquivo
+    if not caminho.is_file():
+        raise HTTPException(404, 'Logo não encontrada.')
+    return FileResponse(caminho)
 
 
 @app.get('/_desconhecido')

@@ -29,6 +29,7 @@
               <th style="padding:8px">Subdomínios</th>
               <th style="padding:8px">Usuários</th>
               <th style="padding:8px">Tema / Navbar</th>
+              <th style="padding:8px;text-align:right">Ações</th>
             </tr>
           </thead>
           <tbody>
@@ -41,6 +42,9 @@
                   <span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:{{ i.cor_primaria }}"></span>
                   <span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:{{ i.cor_secundaria }}"></span>
                   {{ i.fonte }} · Navbar: <code>{{ i.navbar_posicao }}</code>
+                </td>
+                <td style="padding:8px;text-align:right">
+                  <a class="btn outline" style="padding:5px 12px;font-size:.82rem" href="/instancias/{{ i.id }}">Gerenciar / Implantar</a>
                 </td>
               </tr>
             {% endfor %}
