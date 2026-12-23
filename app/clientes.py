@@ -8,6 +8,7 @@ from __future__ import annotations
 import secrets
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
+from psycopg.errors import UniqueViolation
 from . import db, sequencia as SEQ, web as W
 
 r = APIRouter(prefix='/_pdv/clientes')
@@ -137,7 +138,14 @@ async def criar_cliente(request: Request):
     if not name:
         return W.ir('/clientes', 'Informe o nome ou razão social do cliente.', request)
 
-    code = (f.get('code', '').strip() or _gerar_codigo_cliente(inst['banco']))[:30]
+    code_informado = f.get('code', '').strip()[:30]
+    if code_informado and SEQ.codigo_em_uso(inst['banco'], 'customers', code_informado):
+        return W.ir(
+            '/clientes',
+            f'O código "{code_informado}" já está em uso. Escolha outro ou deixe em branco para gerar automaticamente.',
+            request,
+        )
+    code = code_informado or _gerar_codigo_cliente(inst['banco'])
     try:
         document = _formatar_documento(person_type, f.get('document', ''))
     except ValueError as e:
@@ -145,12 +153,15 @@ async def criar_cliente(request: Request):
     email = f.get('email', '').strip().lower()[:150] or None
     phone = _formatar_telefone(f.get('phone', ''))
 
-    novo = db.exe(
-        inst['banco'],
-        'INSERT INTO customers (code, person_type, name, document, email, phone, is_system_default) '
-        'VALUES (%s, %s, %s, %s, %s, %s, FALSE) RETURNING id, code, name',
-        (code, person_type, name[:180], document, email, phone),
-    )
+    try:
+        novo = db.exe(
+            inst['banco'],
+            'INSERT INTO customers (code, person_type, name, document, email, phone, is_system_default) '
+            'VALUES (%s, %s, %s, %s, %s, %s, FALSE) RETURNING id, code, name',
+            (code, person_type, name[:180], document, email, phone),
+        )
+    except UniqueViolation:
+        return W.ir('/clientes', f'O código "{code}" já foi utilizado por outro cliente. Tente novamente.', request)
     W.auditar(
         request,
         action='CREATE_CUSTOMER',

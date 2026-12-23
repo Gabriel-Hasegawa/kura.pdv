@@ -14,6 +14,7 @@ import secrets
 from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
+from psycopg.errors import UniqueViolation
 from . import db, sequencia as SEQ, web as W
 
 r = APIRouter(prefix='/_pdv/itens')
@@ -185,8 +186,17 @@ async def criar_item(request: Request):
     if stock_quantity < 0:
         return W.ir('/itens', 'A quantidade em estoque não pode ser negativa.', request)
 
-    code = (f.get('code', '').strip() or _gerar_codigo_item(inst['banco']))[:50]
+    code_informado = f.get('code', '').strip()[:50]
+    if code_informado and SEQ.codigo_em_uso(inst['banco'], 'catalog_items', code_informado):
+        return W.ir(
+            '/itens',
+            f'O código "{code_informado}" já está em uso no catálogo. Informe outro ou deixe em branco para gerar automaticamente.',
+            request,
+        )
+    code = code_informado or _gerar_codigo_item(inst['banco'])
     gtin = _sincronizar_gtin(item_type, code, f.get('gtin', ''))
+    if gtin and SEQ.gtin_em_uso(inst['banco'], gtin):
+        return W.ir('/itens', f'O código de barras GTIN/EAN "{gtin}" já está cadastrado em outro produto.', request)
 
     # Campos fiscais opcionais no protótipo
     ncm = f.get('ncm', '').strip()[:10] if item_type == 'PRODUCT' else ''
@@ -199,30 +209,33 @@ async def criar_item(request: Request):
     iss_raw = f.get('iss_rate', '').strip() if item_type == 'SERVICE' else ''
     iss_rate = _dec(iss_raw) if iss_raw else None
 
-    novo = db.exe(
-        inst['banco'],
-        'INSERT INTO catalog_items '
-        '(code, gtin, type, name, sale_price, cost_price, stock_quantity, '
-        ' ncm, cest, cfop, origin, service_code_lc116, cnae, iss_rate) '
-        'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) '
-        'RETURNING id, code, name, type',
-        (
-            code,
-            gtin or None,
-            item_type,
-            name[:180],
-            sale_price,
-            cost_price,
-            stock_quantity,
-            ncm or None,
-            cest or None,
-            cfop or None,
-            origin or None,
-            lc116 or None,
-            cnae or None,
-            iss_rate,
-        ),
-    )
+    try:
+        novo = db.exe(
+            inst['banco'],
+            'INSERT INTO catalog_items '
+            '(code, gtin, type, name, sale_price, cost_price, stock_quantity, '
+            ' ncm, cest, cfop, origin, service_code_lc116, cnae, iss_rate) '
+            'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) '
+            'RETURNING id, code, name, type',
+            (
+                code,
+                gtin or None,
+                item_type,
+                name[:180],
+                sale_price,
+                cost_price,
+                stock_quantity,
+                ncm or None,
+                cest or None,
+                cfop or None,
+                origin or None,
+                lc116 or None,
+                cnae or None,
+                iss_rate,
+            ),
+        )
+    except UniqueViolation:
+        return W.ir('/itens', f'Código "{code}" ou GTIN/EAN já cadastrado no sistema.', request)
 
     W.auditar(
         request,
@@ -272,7 +285,11 @@ async def editar_item(request: Request, iid: int):
     cost_price = _dec(cost_raw) if cost_raw else None
     stock_quantity = _dec(f.get('stock_quantity', '0')) if item_type == 'PRODUCT' else Decimal('0')
     code = (f.get('code', '').strip() or atual['code'])[:50]
+    if SEQ.codigo_em_uso(inst['banco'], 'catalog_items', code, ignorar_id=iid):
+        return W.ir('/itens', f'O código "{code}" já pertence a outro item do catálogo.', request)
     gtin = _sincronizar_gtin(item_type, code, f.get('gtin', ''))
+    if gtin and SEQ.gtin_em_uso(inst['banco'], gtin, ignorar_id=iid):
+        return W.ir('/itens', f'O código de barras GTIN/EAN "{gtin}" já pertence a outro produto.', request)
 
     ncm = f.get('ncm', '').strip()[:10] if item_type == 'PRODUCT' else ''
     cest = f.get('cest', '').strip()[:10] if item_type == 'PRODUCT' else ''
@@ -283,18 +300,21 @@ async def editar_item(request: Request, iid: int):
     iss_raw = f.get('iss_rate', '').strip() if item_type == 'SERVICE' else ''
     iss_rate = _dec(iss_raw) if iss_raw else None
 
-    db.exe(
-        inst['banco'],
-        'UPDATE catalog_items SET code = %s, gtin = %s, type = %s, name = %s, sale_price = %s, '
-        'cost_price = %s, stock_quantity = %s, ncm = %s, cest = %s, cfop = %s, origin = %s, '
-        'service_code_lc116 = %s, cnae = %s, iss_rate = %s '
-        'WHERE id = %s AND deleted_at IS NULL',
-        (
-            code, gtin or None, item_type, name[:180], sale_price, cost_price, stock_quantity,
-            ncm or None, cest or None, cfop or None, origin or None,
-            lc116 or None, cnae or None, iss_rate, iid,
-        ),
-    )
+    try:
+        db.exe(
+            inst['banco'],
+            'UPDATE catalog_items SET code = %s, gtin = %s, type = %s, name = %s, sale_price = %s, '
+            'cost_price = %s, stock_quantity = %s, ncm = %s, cest = %s, cfop = %s, origin = %s, '
+            'service_code_lc116 = %s, cnae = %s, iss_rate = %s '
+            'WHERE id = %s AND deleted_at IS NULL',
+            (
+                code, gtin or None, item_type, name[:180], sale_price, cost_price, stock_quantity,
+                ncm or None, cest or None, cfop or None, origin or None,
+                lc116 or None, cnae or None, iss_rate, iid,
+            ),
+        )
+    except UniqueViolation:
+        return W.ir('/itens', f'Código "{code}" ou GTIN/EAN já está em uso por outro item.', request)
     W.auditar(
         request,
         action='UPDATE_CATALOG_ITEM',

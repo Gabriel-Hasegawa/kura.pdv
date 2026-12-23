@@ -91,3 +91,77 @@ def test_templates_unificam_codigo_sem_duplicar_id_e_seed_comeca_em_zero():
 
     seed_sql = (ROOT / 'app' / 'migrations' / '003_seed_consumidor_final.sql').read_text(encoding='utf-8')
     assert "VALUES ('0', 'PF', 'Consumidor Final'" in seed_sql
+
+
+def test_unicidade_atomica_sob_concorrencia_e_pulo_de_codigo_manual(monkeypatch):
+    """20 chamadas simultâneas (threads) usando nextval atômico nunca geram códigos repetidos,
+    e códigos futuros já ocupados (inclusive soft-deleted) são pulados automaticamente."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    lock = threading.Lock()
+    contadores = {'seq_code_sales_orders': 0}
+    ocupados = {'3', '7'}  # simula códigos já digitados/existentes (mesmo excluídos)
+
+    def fake_um(banco, q, params=()):
+        s = q.as_string(None) if hasattr(q, 'as_string') else str(q)
+        if 'nextval(%s)' in s:
+            with lock:
+                contadores[params[0]] += 1
+                return {'prox': contadores[params[0]]}
+        if 'WHERE code = %s' in s:
+            return {'ok': 1} if str(params[0]) in ocupados else None
+        return None
+
+    monkeypatch.setattr(db, 'um', fake_um)
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        gerados = list(pool.map(lambda _: SEQ.proximo_codigo('kura_teste', 'sales_orders'), range(20)))
+
+    assert len(gerados) == 20
+    assert len(set(gerados)) == 20, f'Houve repetição de códigos sob concorrência: {gerados}'
+    assert '3' not in gerados and '7' not in gerados
+    assert sorted(int(x) for x in gerados) == [
+        1, 2, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22
+    ]
+
+
+def test_codigo_e_gtin_em_uso_bloqueiam_duplicidade_mesmo_com_soft_delete(monkeypatch):
+    itens = [
+        {'id': 1, 'code': '1', 'gtin': '7891000100103', 'deleted_at': None},
+        {'id': 2, 'code': '2', 'gtin': '7891000100104', 'deleted_at': '2026-12-20 10:00:00'},  # soft deleted!
+    ]
+
+    def fake_um(banco, q, params=()):
+        s = q.as_string(None) if hasattr(q, 'as_string') else str(q)
+        if 'lower(code) = lower(%s)' in s:
+            cod = str(params[0]).lower()
+            ign = params[1] if len(params) > 1 else None
+            return {'ok': 1} if any(r['code'].lower() == cod and r['id'] != ign for r in itens) else None
+        if 'WHERE gtin = %s' in s:
+            gt = str(params[0])
+            ign = params[1] if len(params) > 1 else None
+            return {'ok': 1} if any(r['gtin'] == gt and r['id'] != ign for r in itens) else None
+        return None
+
+    monkeypatch.setattr(db, 'um', fake_um)
+
+    # Código ativo e código soft-deleted ambos acusados como em uso (nunca podem ser repetidos)
+    assert SEQ.codigo_em_uso('kura_teste', 'catalog_items', '1') is True
+    assert SEQ.codigo_em_uso('kura_teste', 'catalog_items', '2') is True
+    assert SEQ.codigo_em_uso('kura_teste', 'catalog_items', '3') is False
+    # Na edição do próprio item (id=1), o código '1' é permitido para ele mesmo, mas '2' é bloqueado
+    assert SEQ.codigo_em_uso('kura_teste', 'catalog_items', '1', ignorar_id=1) is False
+    assert SEQ.codigo_em_uso('kura_teste', 'catalog_items', '2', ignorar_id=1) is True
+
+    # GTIN duplicado (ativo ou soft-deleted) também é bloqueado
+    assert SEQ.gtin_em_uso('kura_teste', '7891000100103') is True
+    assert SEQ.gtin_em_uso('kura_teste', '7891000100104') is True
+    assert SEQ.gtin_em_uso('kura_teste', '7891000100103', ignorar_id=1) is False
+    assert SEQ.gtin_em_uso('kura_teste', '7891000100104', ignorar_id=1) is True
+
+    # Valida migration 007
+    mig007 = (ROOT / 'app' / 'migrations' / '007_sequencias_unicas.sql').read_text(encoding='utf-8')
+    for seq in ('seq_code_customers', 'seq_code_catalog_items', 'seq_code_proposals', 'seq_code_sales_orders'):
+        assert seq in mig007
+    assert 'idx_catalog_items_gtin_unico' in mig007
