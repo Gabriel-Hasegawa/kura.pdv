@@ -88,17 +88,18 @@ def test_upload_logo_pc_e_script_vps_dedicada_com_logo_embutida(monkeypatch, tmp
     assert client.get('/midia/padaria-central/../../etc/passwd').status_code == 404
     assert client.get('/midia/padaria-central/shell.sh').status_code == 404
 
-    # 3. Gera Script de VPS Dedicada com dados coletados -> embute .env completo + logo em Base64!
+    # 3. Gera Script de VPS Dedicada com dados da VPS (IP/SSH) -> herda suporte/SSL da FGG tech + logo em Base64!
     r_vps = client.post(
         '/instancias/1/gerar-vps',
         data={
             'csrf': _csrf(r_cria.text),
-            'email_ssl': 'ssl@padariacentral.com.br',
-            'suporte_email': 'suporte@kura.dev',
-            'suporte_whatsapp': '5511999990000',
+            'vps_ip': '147.93.10.25',
+            'ssh_user': 'root',
+            'ssh_port': '22',
         },
     )
     assert r_vps.status_code == 200
+    assert 'ssh -p 22 root@147.93.10.25' in r_vps.text
     assert 'LOGO_B64' in r_vps.text
     assert 'PG_PASSWORD=' in r_vps.text
     assert 'TOTP_CHAVE=' in r_vps.text

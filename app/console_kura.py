@@ -347,12 +347,32 @@ async def implantar_local(request: Request, iid: int):
 
 @r.post('/instancias/{iid}/gerar-vps', response_class=HTMLResponse)
 async def gerar_vps(request: Request, iid: int):
-    """Opção 2: Coleta dados da VPS dedicada e gera script autocontido com tema, módulos, HMAC e logo embutida."""
+    """Opção 2: Coleta os dados da VPS dedicada (IP/SSH), confere DNS e gera script autocontido
+    herdando automaticamente Suporte e EMAIL_SSL da FGG tech configurados no .env do kura."""
     g = _exige_gestor(request)
     f = await W.ler_form(request)
     inst = db.um(db.PLATAFORMA, 'SELECT * FROM instancias WHERE id = %s', (iid,))
     if not inst:
         raise HTTPException(404, 'Instância não encontrada.')
+
+    vps_ip = f.get('vps_ip', '').strip()
+    ssh_user = f.get('ssh_user', 'root').strip() or 'root'
+    ssh_port = f.get('ssh_port', '22').strip() or '22'
+    if not ssh_port.isdigit():
+        ssh_port = '22'
+
+    # Checagem de DNS de pdv.* e admin.* contra o IP da VPS informada
+    dns_status = None
+    if vps_ip:
+        ips_pdv = AT.resolver(inst['dominio_pdv'])
+        ips_adm = AT.resolver(inst['dominio_admin'])
+        dns_status = {
+            'vps_ip': vps_ip,
+            'pdv_ok': ips_pdv == [vps_ip],
+            'pdv_ips': ips_pdv,
+            'admin_ok': ips_adm == [vps_ip],
+            'admin_ips': ips_adm,
+        }
 
     mods = _modulos_da_instancia(iid)
     lic = LIC.gerar_licenca(inst['slug'], inst['max_users'], mods)
@@ -360,14 +380,14 @@ async def gerar_vps(request: Request, iid: int):
         inst,
         mods,
         lic,
-        email_ssl=f.get('email_ssl', ''),
-        suporte_email=f.get('suporte_email', ''),
-        suporte_whatsapp=f.get('suporte_whatsapp', ''),
-        smtp_host=f.get('smtp_host', ''),
-        smtp_port=f.get('smtp_port', '587'),
-        smtp_user=f.get('smtp_user', ''),
-        smtp_password=f.get('smtp_password', ''),
-        smtp_from=f.get('smtp_from', ''),
+        email_ssl=config.env('EMAIL_SSL') or config.SUPORTE_EMAIL,
+        suporte_email=config.SUPORTE_EMAIL,
+        suporte_whatsapp=config.SUPORTE_WHATSAPP,
+        smtp_host=f.get('smtp_host', '') or config.SMTP_HOST,
+        smtp_port=f.get('smtp_port', '') or str(config.SMTP_PORT),
+        smtp_user=f.get('smtp_user', '') or config.SMTP_USER,
+        smtp_password=f.get('smtp_password', '') or config.SMTP_PASSWORD,
+        smtp_from=f.get('smtp_from', '') or config.SMTP_FROM,
     )
     repo_url = f.get('repo_url', '').strip() or 'https://github.com/Gabriel-Hasegawa/kura.pdv.git'
     logo_path = _achar_logo_arquivo(inst['slug'])
@@ -380,6 +400,12 @@ async def gerar_vps(request: Request, iid: int):
             headers={'Content-Disposition': f'attachment; filename="instalar-{inst["slug"]}.sh"'},
         )
 
+    cmd_ssh = (
+        f"ssh -p {ssh_port} {ssh_user}@{vps_ip} 'bash -s' < instalar-{inst['slug']}.sh"
+        if vps_ip
+        else f"bash instalar-{inst['slug']}.sh"
+    )
+
     return W.templates.TemplateResponse(
         request,
         'console/instancia_detalhe.html',
@@ -390,13 +416,18 @@ async def gerar_vps(request: Request, iid: int):
             'modulos_checklist': MODULOS_CHECKLIST,
             'modulos_selecionados': mods,
             'sucesso': (
-                f"Script autocontido gerado para VPS dedicada ({inst['slug']})"
+                f"Script pronto para a VPS {vps_ip or '(informe o IP)'}"
                 + (' com a logo embutida em Base64!' if logo_path else '!')
             ),
             'link_convite': '',
             'env_gerado': env_gerado,
             'vhost_gerado': AT.bloco_instancia(inst['dominio_base']),
             'script_vps': script_vps,
+            'cmd_ssh': cmd_ssh,
+            'dns_status': dns_status,
+            'vps_ip': vps_ip,
+            'ssh_user': ssh_user,
+            'ssh_port': ssh_port,
             'modo_escolhido': 'vps',
         },
     )
