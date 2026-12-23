@@ -4,12 +4,17 @@
 -- (is_system_default = TRUE) e protege o registro contra exclusão física ou lógica.
 -- =============================================================================
 
-INSERT INTO customers (code, person_type, name, document, email, phone, is_system_default)
-VALUES ('CLI-0000', 'PF', 'Consumidor Final', NULL, NULL, NULL, TRUE)
-ON CONFLICT (code) DO UPDATE SET
-    name = 'Consumidor Final',
-    is_system_default = TRUE,
-    deleted_at = NULL;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM customers WHERE is_system_default = TRUE) THEN
+        INSERT INTO customers (code, person_type, name, document, email, phone, is_system_default)
+        VALUES ('0', 'PF', 'Consumidor Final', NULL, NULL, NULL, TRUE)
+        ON CONFLICT (code) DO UPDATE SET
+            name = 'Consumidor Final',
+            is_system_default = TRUE,
+            deleted_at = NULL;
+    END IF;
+END $$;
 
 -- Impede DELETE físico ou Soft Delete (deleted_at IS NOT NULL) no cliente padrão do sistema
 CREATE OR REPLACE FUNCTION kura_proteger_consumidor_final()

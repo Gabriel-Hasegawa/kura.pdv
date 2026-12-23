@@ -14,7 +14,7 @@ from decimal import Decimal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from psycopg.types.json import Jsonb
-from . import clientes as CLI, db, financeiro_motor as FM, web as W
+from . import clientes as CLI, db, financeiro_motor as FM, sequencia as SEQ, web as W
 
 r = APIRouter(prefix='/_pdv/propostas')
 
@@ -28,12 +28,12 @@ def _moeda_br_para_str(val: str) -> str:
     return s or '0'
 
 
-def _codigo_proposta() -> str:
-    return 'PRP-' + secrets.token_hex(3).upper()
+def _codigo_proposta(banco: str) -> str:
+    return SEQ.proximo_codigo(banco, 'proposals')
 
 
-def _codigo_pedido() -> str:
-    return 'PED-' + secrets.token_hex(3).upper()
+def _codigo_pedido(banco: str) -> str:
+    return SEQ.proximo_codigo(banco, 'sales_orders')
 
 
 def _parse_itens_form(banco: str, itens_json: str) -> list[dict]:
@@ -159,7 +159,7 @@ async def criar_proposta(request: Request):
     except ValueError as e:
         return W.ir('/propostas', str(e), request)
 
-    code = _codigo_proposta()
+    code = _codigo_proposta(banco)
     prop = db.exe(
         banco,
         'INSERT INTO proposals '
@@ -244,7 +244,7 @@ async def converter_em_pedido(request: Request, pid: int):
         ' status, financial_status, stock_status, fiscal_status) '
         'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id, code',
         (
-            _codigo_pedido(),
+            _codigo_pedido(banco),
             'PROPOSAL',
             prop['id'],
             prop['customer_id'],

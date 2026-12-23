@@ -11,7 +11,7 @@ from __future__ import annotations
 import secrets
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
-from . import clientes as CLI, db, financeiro_motor as FM, propostas as PRP, web as W
+from . import clientes as CLI, db, financeiro_motor as FM, propostas as PRP, sequencia as SEQ, web as W
 
 r = APIRouter(prefix='/_pdv/frente-caixa')
 
@@ -72,7 +72,7 @@ async def finalizar_balcao(request: Request):
     except ValueError as e:
         return W.ir('/frente-caixa', str(e), request)
 
-    code = 'PDV-' + secrets.token_hex(3).upper()
+    code = SEQ.proximo_codigo(banco, 'sales_orders')
     tem_produto = any(i['item_type'] == 'PRODUCT' for i in itens)
     stock_status = 'PENDING' if tem_produto else 'NOT_APPLICABLE'
 

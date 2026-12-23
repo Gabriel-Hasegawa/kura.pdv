@@ -8,7 +8,7 @@ from __future__ import annotations
 import secrets
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from . import db, web as W
+from . import db, sequencia as SEQ, web as W
 
 r = APIRouter(prefix='/_pdv/clientes')
 
@@ -56,8 +56,8 @@ def obter_consumidor_final(banco: str) -> dict | None:
     )
 
 
-def _gerar_codigo_cliente() -> str:
-    return 'CLI-' + secrets.token_hex(3).upper()
+def _gerar_codigo_cliente(banco: str) -> str:
+    return SEQ.proximo_codigo(banco, 'customers')
 
 
 def _formatar_documento(person_type: str, raw: str) -> str | None:
@@ -137,7 +137,7 @@ async def criar_cliente(request: Request):
     if not name:
         return W.ir('/clientes', 'Informe o nome ou razão social do cliente.', request)
 
-    code = (f.get('code', '').strip().upper() or _gerar_codigo_cliente())[:30]
+    code = (f.get('code', '').strip() or _gerar_codigo_cliente(inst['banco']))[:30]
     try:
         document = _formatar_documento(person_type, f.get('document', ''))
     except ValueError as e:

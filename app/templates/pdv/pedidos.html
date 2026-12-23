@@ -29,7 +29,7 @@
     <tbody>
       {% for o in pedidos %}
         <tr style="border-bottom:1px solid #F1F5F9">
-          <td style="padding:8px"><strong>#{{ o.id }}</strong> · <code>{{ o.code }}</code></td>
+          <td style="padding:8px"><strong><code>{{ o.code }}</code></strong></td>
           <td style="padding:8px">{{ o.customer_name }}</td>
           <td style="padding:8px">{{ o.created_at }}</td>
           <td style="padding:8px"><strong style="font-size:1.05rem">{{ o.total_amount|moeda }}</strong></td>

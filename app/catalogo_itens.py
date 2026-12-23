@@ -14,7 +14,7 @@ import secrets
 from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
-from . import db, web as W
+from . import db, sequencia as SEQ, web as W
 
 r = APIRouter(prefix='/_pdv/itens')
 
@@ -69,9 +69,19 @@ def _dec(val: str, padrao: str = '0') -> Decimal:
         return Decimal(padrao)
 
 
-def _gerar_codigo_item(tipo: str) -> str:
-    prefixo = 'PRD-' if tipo == 'PRODUCT' else 'SRV-'
-    return prefixo + secrets.token_hex(3).upper()
+def _gerar_codigo_item(banco: str) -> str:
+    return SEQ.proximo_codigo(banco, 'catalog_items')
+
+
+def _sincronizar_gtin(item_type: str, code: str, gtin_raw: str) -> str:
+    """Se o usuário digitou um GTIN/EAN (8 a 14 dígitos) direto no campo Código,
+    sincroniza automaticamente o campo gtin para o leitor de código de barras."""
+    if item_type != 'PRODUCT':
+        return ''
+    gtin = ''.join(c for c in (gtin_raw or '') if c.isdigit())[:32]
+    if not gtin and code.isdigit() and 8 <= len(code) <= 14:
+        gtin = code
+    return gtin
 
 
 def alerta_fiscal_item(tipo: str, *, ncm: str, cest: str, service_code_lc116: str, cnae: str, iss_rate: str) -> str:
@@ -112,8 +122,9 @@ def listar_itens(request: Request, codigo: str = '', nome: str = '', data: str =
     clausulas = ['deleted_at IS NULL']
     params: list = []
     if codigo.strip():
-        clausulas.append('lower(code) = lower(%s)')
-        params.append(codigo.strip()[:50])
+        clausulas.append('(lower(code) = lower(%s) OR gtin = %s)')
+        c_limpo = codigo.strip()[:50]
+        params.extend([c_limpo, c_limpo])
     if nome.strip():
         clausulas.append('name ILIKE %s')
         params.append(f'%{nome.strip()[:120]}%')
@@ -174,8 +185,8 @@ async def criar_item(request: Request):
     if stock_quantity < 0:
         return W.ir('/itens', 'A quantidade em estoque não pode ser negativa.', request)
 
-    code = (f.get('code', '').strip().upper() or _gerar_codigo_item(item_type))[:50]
-    gtin = ''.join(c for c in f.get('gtin', '') if c.isdigit())[:32] if item_type == 'PRODUCT' else ''
+    code = (f.get('code', '').strip() or _gerar_codigo_item(inst['banco']))[:50]
+    gtin = _sincronizar_gtin(item_type, code, f.get('gtin', ''))
 
     # Campos fiscais opcionais no protótipo
     ncm = f.get('ncm', '').strip()[:10] if item_type == 'PRODUCT' else ''
@@ -260,8 +271,8 @@ async def editar_item(request: Request, iid: int):
     cost_raw = f.get('cost_price', '').strip()
     cost_price = _dec(cost_raw) if cost_raw else None
     stock_quantity = _dec(f.get('stock_quantity', '0')) if item_type == 'PRODUCT' else Decimal('0')
-    code = (f.get('code', '').strip().upper() or atual['code'])[:50]
-    gtin = ''.join(c for c in f.get('gtin', '') if c.isdigit())[:32] if item_type == 'PRODUCT' else ''
+    code = (f.get('code', '').strip() or atual['code'])[:50]
+    gtin = _sincronizar_gtin(item_type, code, f.get('gtin', ''))
 
     ncm = f.get('ncm', '').strip()[:10] if item_type == 'PRODUCT' else ''
     cest = f.get('cest', '').strip()[:10] if item_type == 'PRODUCT' else ''

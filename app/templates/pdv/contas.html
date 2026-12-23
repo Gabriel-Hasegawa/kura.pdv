@@ -46,7 +46,7 @@
             <small style="color:#64748B">({{ c.installment_number }}/{{ c.total_installments }} · {{ c.forma_rotulo }})</small>
           </td>
           <td style="padding:8px" onclick="event.stopPropagation()">
-            <a href="/pedidos?codigo={{ c.order_code }}" style="font-weight:700">#{{ c.sales_order_id }} · {{ c.order_code }}</a>
+            <a href="/pedidos?codigo={{ c.order_code }}" style="font-weight:700">{{ c.order_code }}</a>
           </td>
           <td style="padding:8px">
             <strong>{{ c.amount|moeda }}</strong>
@@ -126,7 +126,7 @@ function abrirBaixaTotal(id, orderId, orderCode, restanteFmt){
   const dlg = document.getElementById('modal-baixa-total');
   document.getElementById('form-baixa-total').action = `/contas/${id}/baixa-total`;
   document.getElementById('bt-texto').textContent =
-    `Confirmar que o valor de ${restanteFmt} foi pago referente ao pedido #${orderId} (${orderCode})?`;
+    `Confirmar que o valor de ${restanteFmt} foi pago referente ao pedido ${orderCode}?`;
   dlg.showModal();
 }
 
@@ -140,7 +140,7 @@ async function abrirHistoricoConta(id){
   try {
     const res = await fetch(`/contas/${id}/pagamentos`, { credentials: 'same-origin' });
     const data = await res.json();
-    resumo.textContent = `Pedido #${data.conta.sales_order_id} (${data.conta.order_code}) · ${data.conta.customer_name} · Forma: ${data.conta.forma_rotulo} · Limite: ${data.conta.due_date}`;
+    resumo.textContent = `Pedido ${data.conta.order_code} · ${data.conta.customer_name} · Forma: ${data.conta.forma_rotulo} · Limite: ${data.conta.due_date}`;
     const linhas = [
       `<li><strong>Entrada (lançamento da conta):</strong> <code>${data.conta.launched_at}</code> — Valor: R$ ${data.conta.amount}</li>`
     ];

@@ -17,7 +17,7 @@ from decimal import Decimal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from psycopg.types.json import Jsonb
-from . import clientes as CLI, config, db, financeiro_motor as FM, propostas as PRP, web as W
+from . import clientes as CLI, config, db, financeiro_motor as FM, propostas as PRP, sequencia as SEQ, web as W
 
 r = APIRouter(prefix='/_pdv/pedidos')
 
@@ -189,7 +189,7 @@ async def criar_pedido(request: Request):
     except ValueError as e:
         return W.ir('/pedidos', str(e), request)
 
-    code = 'PED-' + secrets.token_hex(3).upper()
+    code = SEQ.proximo_codigo(banco, 'sales_orders')
     tem_produto = any(i['item_type'] == 'PRODUCT' for i in itens)
     stock_status = 'PENDING' if tem_produto else 'NOT_APPLICABLE'
 
