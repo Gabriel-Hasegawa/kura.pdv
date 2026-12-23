@@ -21,11 +21,10 @@ app.mount('/static', StaticFiles(directory=str(Path(__file__).parent / 'static')
 
 app.include_router(auth_rotas.r)
 
-# Routers de PDV, Admin, Console, Suporte, Exclusão 2FA e Fluxo Comercial
+# Routers de PDV, Admin, Suporte, Exclusão 2FA e Fluxo Comercial
 from . import (  # noqa: E402
     pdv_home,
     admin_painel,
-    console_kura,
     suporte,
     exclusao_2fa,
     clientes,
@@ -46,9 +45,18 @@ app.include_router(pedidos_venda.r)
 app.include_router(estoque.r)
 app.include_router(contas.r)
 app.include_router(admin_painel.r)
-app.include_router(console_kura.r)
 app.include_router(suporte.r)
 app.include_router(exclusao_2fa.r)
+
+# Painel central `kura` só existe na VPS da FGG tech (PAPEL=gestao ou PAPEL=tudo).
+# Na VPS do cliente (PAPEL=no), o módulo nem é importado nem montado na aplicação.
+if config.PAPEL != 'no':
+    try:
+        from . import console_kura  # noqa: E402
+
+        app.include_router(console_kura.r)
+    except ImportError:
+        pass
 
 
 @app.get('/saude')
