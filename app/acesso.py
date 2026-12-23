@@ -67,10 +67,11 @@ def _chave_origem(request, c: Conta) -> str:
 
 
 def origem_bloqueada(request, c: Conta) -> bool:
-    """Bloqueia origem após 3x o limite de falhas na janela LOGIN_BLOQUEIO_MIN."""
+    """Bloqueia origem após 3x o limite de falhas na janela LOGIN_BLOQUEIO_MIN.
+    Usa c.banco (banco da própria instância para 'usuario'), garantindo 100% autonomia sem o painel kura."""
     try:
         r = db.um(
-            db.PLATAFORMA,
+            c.banco,
             'SELECT count(*) AS n FROM login_tentativas '
             'WHERE chave = %s AND NOT ok AND quando > NOW() - make_interval(mins => %s)',
             (_chave_origem(request, c), config.LOGIN_BLOQUEIO_MIN),
@@ -83,7 +84,7 @@ def origem_bloqueada(request, c: Conta) -> bool:
 def registrar_tentativa(request, c: Conta, conta: dict | None, ok: bool):
     try:
         db.exe(
-            db.PLATAFORMA,
+            c.banco,
             'INSERT INTO login_tentativas (chave, ok) VALUES (%s, %s)',
             (_chave_origem(request, c), ok),
         )

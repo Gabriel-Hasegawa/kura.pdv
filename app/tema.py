@@ -110,6 +110,9 @@ class TemaConfig:
     cor_secundaria_escura: str
     cor_secundaria_clara: str
     texto_sobre_secundaria: str
+    travado_bg: str
+    travado_borda: str
+    travado_texto: str
     fonte_nome: str
     fonte_css: str
     google_fonts_url: str
@@ -127,6 +130,9 @@ class TemaConfig:
             f'--kura-secundaria-escura:{self.cor_secundaria_escura};'
             f'--kura-secundaria-clara:{self.cor_secundaria_clara};'
             f'--kura-texto-secundaria:{self.texto_sobre_secundaria};'
+            f'--kura-travado-bg:{self.travado_bg};'
+            f'--kura-travado-borda:{self.travado_borda};'
+            f'--kura-travado-texto:{self.travado_texto};'
             f'--kura-fonte:{self.fonte_css};'
             '}'
         )
@@ -170,6 +176,9 @@ def carregar_tema(
         cor_secundaria_escura=mistura(s, '#000000', 0.20),
         cor_secundaria_clara=mistura(s, '#FFFFFF', 0.88),
         texto_sobre_secundaria=cor_texto_contraste(s),
+        travado_bg=mistura(p, '#FFFFFF', 0.78),
+        travado_borda=mistura(p, '#FFFFFF', 0.55),
+        travado_texto=mistura(p, '#0F172A', 0.45),
         fonte_nome=fonte_chave,
         fonte_css=fonte_info['css'],
         google_fonts_url=google_url,

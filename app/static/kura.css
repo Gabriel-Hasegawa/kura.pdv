@@ -57,6 +57,24 @@ a:hover{text-decoration:underline}
   padding:10px 12px;border:1px solid #CBD5E1;border-radius:8px;font:inherit;background:#FFFFFF;color:#0F172A;
 }
 .campo input:focus,.campo select:focus,.campo textarea:focus{outline:2px solid var(--kura-secundaria,#2563EB);border-color:transparent}
+
+/* Campos travados / somente leitura: escurecidos no tom derivado da cor primária do tema */
+input:disabled,select:disabled,textarea:disabled,
+input[readonly],textarea[readonly],
+.bling-cell:disabled,.bling-cell.readonly{
+  background:var(--kura-travado-bg,#D6DEE9) !important;
+  border-color:var(--kura-travado-borda,#94A3B8) !important;
+  color:var(--kura-travado-texto,#1E293B) !important;
+  cursor:not-allowed;
+  opacity:.92;
+}
+button:disabled,.bling-del:disabled,.bling-add-btn:disabled{
+  background:var(--kura-travado-bg,#D6DEE9) !important;
+  border-color:var(--kura-travado-borda,#94A3B8) !important;
+  color:var(--kura-travado-texto,#475569) !important;
+  cursor:not-allowed;
+  opacity:.65;
+}
 .btn{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;border-radius:8px;
   border:none;cursor:pointer;font:inherit;font-weight:600;
