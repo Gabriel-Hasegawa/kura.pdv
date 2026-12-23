@@ -165,3 +165,18 @@ def test_codigo_e_gtin_em_uso_bloqueiam_duplicidade_mesmo_com_soft_delete(monkey
     for seq in ('seq_code_customers', 'seq_code_catalog_items', 'seq_code_proposals', 'seq_code_sales_orders'):
         assert seq in mig007
     assert 'idx_catalog_items_gtin_unico' in mig007
+
+
+def test_modal_produto_tem_apenas_um_campo_gtin_e_schema_faz_snapshot_de_preco():
+    """Garante que o campo GTIN inferior duplicado foi removido e que proposal_items/sales_order_items
+    armazenam snapshot próprio de unit_price e total_price independente de catalog_items.sale_price."""
+    itens_html = (ROOT / 'app' / 'templates' / 'pdv' / 'itens.html').read_text(encoding='utf-8')
+    assert 'id="gtin"' not in itens_html
+    assert 'Código / GTIN (EAN)' in itens_html
+
+    schema = (ROOT / 'app' / 'migrations' / '002_instancia.sql').read_text(encoding='utf-8')
+    assert 'CREATE TABLE IF NOT EXISTS proposal_items' in schema
+    assert 'CREATE TABLE IF NOT EXISTS sales_order_items' in schema
+    # Ambas as tabelas de itens gravam cópia própria de unit_price e total_price
+    assert schema.count('unit_price NUMERIC(12,2) NOT NULL') >= 2
+    assert schema.count('total_price NUMERIC(12,2) NOT NULL') >= 2

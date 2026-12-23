@@ -57,7 +57,7 @@
               type="button"
               class="btn outline"
               style="padding:4px 10px;font-size:.8rem"
-              onclick="abrirEditarItem({id:{{ it.id }}, type:'{{ it.type }}', code:'{{ (it.code or '')|e }}', gtin:'{{ (it.gtin or '')|e }}', name:'{{ (it.name or '')|e }}', sale_price:'{{ it.sale_price }}', cost_price:'{{ it.cost_price or '' }}', stock_quantity:'{{ it.stock_quantity or 0 }}', ncm:'{{ (it.ncm or '')|e }}', cest:'{{ (it.cest or '')|e }}', cfop:'{{ (it.cfop or '')|e }}', origin:'{{ (it.origin or '')|e }}', service_code_lc116:'{{ (it.service_code_lc116 or '')|e }}', cnae:'{{ (it.cnae or '')|e }}', iss_rate:'{{ it.iss_rate or '' }}'})"
+              onclick="abrirEditarItem({id:{{ it.id }}, type:'{{ it.type }}', code:'{{ (it.code or '')|e }}', name:'{{ (it.name or '')|e }}', sale_price:'{{ it.sale_price }}', cost_price:'{{ it.cost_price or '' }}', stock_quantity:'{{ it.stock_quantity or 0 }}', ncm:'{{ (it.ncm or '')|e }}', cest:'{{ (it.cest or '')|e }}', cfop:'{{ (it.cfop or '')|e }}', origin:'{{ (it.origin or '')|e }}', service_code_lc116:'{{ (it.service_code_lc116 or '')|e }}', cnae:'{{ (it.cnae or '')|e }}', iss_rate:'{{ it.iss_rate or '' }}'})"
             >Editar</button>
             <button
               type="button"
@@ -112,7 +112,6 @@
       </div>
 
       <div id="campos-produto" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:8px;padding-top:12px;border-top:1px solid #E2E8F0">
-        <div class="campo"><label for="gtin">GTIN / Cód. Barras (opcional)</label><input id="gtin" name="gtin" inputmode="numeric" maxlength="32" placeholder="EAN-13 / leitor"></div>
         <div class="campo"><label for="stock_quantity">Qtd. em estoque (opcional)</label><input id="stock_quantity" name="stock_quantity" value="0"></div>
         <div class="campo"><label for="ncm">NCM (NF-e — opcional)</label><input id="ncm" name="ncm" maxlength="10"></div>
         <div class="campo"><label for="cest">CEST (NF-e — opcional)</label><input id="cest" name="cest" maxlength="10"></div>
@@ -162,7 +161,6 @@
     document.getElementById('titulo-modal-item').textContent = `Editar — ${it.name}`;
     document.getElementById('item-type').value = it.type || 'PRODUCT';
     document.getElementById('code').value = it.code || '';
-    document.getElementById('gtin').value = it.gtin || '';
     document.getElementById('name').value = it.name || '';
     document.getElementById('sale_price').value = String(it.sale_price || '0').replace('.', ',');
     document.getElementById('cost_price').value = it.cost_price ? String(it.cost_price).replace('.', ',') : '';
