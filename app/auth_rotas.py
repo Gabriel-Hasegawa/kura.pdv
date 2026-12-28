@@ -195,6 +195,89 @@ async def verificar_2fa_post(request: Request):
     return W.ir(_destino_pos_login(request, conta), msg, request)
 
 
+@r.get('/esqueci-senha', response_class=HTMLResponse)
+def esqueci_senha_get(request: Request):
+    c = AC.Conta(request, 'usuario')
+    aprovadores = AC.listar_aprovadores_2fa(c)
+    return W.templates.TemplateResponse(
+        request,
+        'auth/esqueci_senha.html',
+        W.ctx_instancia(request, erro='', aprovadores=aprovadores, metodo='recuperacao'),
+    )
+
+
+@r.post('/esqueci-senha')
+async def esqueci_senha_post(request: Request):
+    f = await W.ler_form(request)
+    c = AC.Conta(request, 'usuario')
+    aprovadores = AC.listar_aprovadores_2fa(c)
+    metodo = f.get('metodo', 'recuperacao')
+    email = f.get('email', '').strip()
+    nova_senha = f.get('nova_senha', '')
+    confirma = f.get('confirma', '')
+
+    def _erro(msg: str, status: int = 400):
+        return W.templates.TemplateResponse(
+            request,
+            'auth/esqueci_senha.html',
+            W.ctx_instancia(
+                request,
+                erro=msg,
+                aprovadores=aprovadores,
+                metodo=metodo,
+                email_preenchido=email,
+            ),
+            status_code=status,
+        )
+
+    if nova_senha != confirma:
+        return _erro('As senhas informadas não conferem.')
+
+    if metodo == 'super_admin_2fa':
+        aprov_raw = f.get('super_admin_id', '').strip()
+        if not aprov_raw.isdigit():
+            return _erro('Selecione um Super Admin para autorizar via 2FA.')
+        conta, aprovador, erro = AC.redefinir_senha_por_2fa_aprovador(
+            request, c, email, int(aprov_raw), f.get('codigo_totp', ''), nova_senha
+        )
+        if erro or not conta or not aprovador:
+            return _erro(erro or 'Não foi possível redefinir a senha.', status=401)
+        W.auditar(
+            request,
+            action='PASSWORD_RESET_SUPER_ADMIN_2FA',
+            target_table='users',
+            target_id=conta['id'],
+            requested_by_user_id=conta['id'],
+            approved_by_super_admin_id=aprovador['id'],
+            details={'email': conta['email'], 'aprovado_por': aprovador['name']},
+        )
+        return W.ir(
+            '/auth/login',
+            f"Senha redefinida com autorização 2FA de {aprovador['name']}. Faça login com a nova senha.",
+            request,
+        )
+
+    conta, restantes, erro = AC.redefinir_senha_por_recuperacao(
+        request, c, email, f.get('codigo_recuperacao', ''), nova_senha
+    )
+    if erro or not conta:
+        return _erro(erro or 'Não foi possível redefinir a senha.', status=401)
+
+    W.auditar(
+        request,
+        action='PASSWORD_RESET_RECOVERY_CODE',
+        target_table='users',
+        target_id=conta['id'],
+        requested_by_user_id=conta['id'],
+        details={'email': conta['email'], 'codigos_restantes': restantes},
+    )
+    return W.ir(
+        '/auth/login',
+        f'Senha redefinida com código de recuperação de uso único! Restam {restantes} código(s) vinculado(s) à sua conta.',
+        request,
+    )
+
+
 @r.get('/sair')
 def sair(request: Request):
     for k in ('u', 'pre', 'ultimo', 'totp_novo', 'codigos_exibir_uma_vez'):

@@ -149,7 +149,7 @@ app.add_middleware(
     session_cookie='kura_sessao',
     same_site='lax',
     https_only=config.COOKIE_SEGURO,
-    max_age=8 * 3600,
+    max_age=365 * 24 * 3600,
 )
 app.add_middleware(RoteadorPorDominio)
 app.add_middleware(Cabecalhos)

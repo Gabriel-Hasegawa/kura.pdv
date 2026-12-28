@@ -18,6 +18,9 @@ MAX_LOGO_BYTES = 2 * 1024 * 1024  # 2 MB
 
 
 def _exige_gestor(request: Request) -> dict:
+    if request.session.get('gestor') and AC.sessao_expirada(request):
+        request.session['msg'] = 'Sessão do kura encerrada por inatividade. Entre novamente.'
+        raise HTTPException(status_code=307, headers={'Location': '/login'})
     g = request.session.get('gestor')
     if not g:
         raise HTTPException(status_code=307, headers={'Location': '/login'})
@@ -87,9 +90,82 @@ async def login_post(request: Request):
     return W.ir('/')
 
 
+@r.get('/esqueci-senha', response_class=HTMLResponse)
+def esqueci_senha_get(request: Request):
+    c = AC.Conta(request, 'gestor')
+    aprovadores = AC.listar_aprovadores_2fa(c)
+    return W.templates.TemplateResponse(
+        request,
+        'console/esqueci_senha.html',
+        {'request': request, 'erro': '', 'aprovadores': aprovadores, 'metodo': 'recuperacao'},
+    )
+
+
+@r.post('/esqueci-senha')
+async def esqueci_senha_post(request: Request):
+    f = await W.ler_form(request)
+    c = AC.Conta(request, 'gestor')
+    aprovadores = AC.listar_aprovadores_2fa(c)
+    metodo = f.get('metodo', 'recuperacao')
+    email = f.get('email', '').strip()
+    nova_senha = f.get('nova_senha', '')
+    confirma = f.get('confirma', '')
+
+    def _erro(msg: str, status: int = 400):
+        return W.templates.TemplateResponse(
+            request,
+            'console/esqueci_senha.html',
+            {
+                'request': request,
+                'erro': msg,
+                'aprovadores': aprovadores,
+                'metodo': metodo,
+                'email_preenchido': email,
+            },
+            status_code=status,
+        )
+
+    if nova_senha != confirma:
+        return _erro('As senhas informadas não conferem.')
+
+    if metodo == 'super_admin_2fa':
+        aprov_raw = f.get('super_admin_id', '').strip()
+        if not aprov_raw.isdigit():
+            return _erro('Selecione um gestor com 2FA ativo para autorizar.')
+        conta, aprovador, erro = AC.redefinir_senha_por_2fa_aprovador(
+            request, c, email, int(aprov_raw), f.get('codigo_totp', ''), nova_senha
+        )
+        if erro or not conta or not aprovador:
+            return _erro(erro or 'Não foi possível redefinir a senha.', status=401)
+        db.exe(
+            db.PLATAFORMA,
+            'INSERT INTO log_console (quem, acao) VALUES (%s, %s)',
+            (aprovador['nome'], f"Autorizou redefinição de senha via 2FA para gestor {conta['email']}"),
+        )
+        return W.ir('/login', f"Senha redefinida com autorização 2FA de {aprovador['nome']}.", request)
+
+    conta, restantes, erro = AC.redefinir_senha_por_recuperacao(
+        request, c, email, f.get('codigo_recuperacao', ''), nova_senha
+    )
+    if erro or not conta:
+        return _erro(erro or 'Não foi possível redefinir a senha.', status=401)
+
+    db.exe(
+        db.PLATAFORMA,
+        'INSERT INTO log_console (quem, acao) VALUES (%s, %s)',
+        (conta['nome'], f"Redefiniu própria senha usando código de recuperação (restam {restantes})"),
+    )
+    return W.ir(
+        '/login',
+        f'Senha redefinida com código de recuperação de uso único! Restam {restantes} código(s).',
+        request,
+    )
+
+
 @r.get('/sair')
 def sair(request: Request):
     request.session.pop('gestor', None)
+    request.session.pop('ultimo', None)
     return W.ir('/login', 'Sessão encerrada.', request)
 
 

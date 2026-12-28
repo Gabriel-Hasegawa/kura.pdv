@@ -208,7 +208,10 @@ def exige(request: Request, permissao: str | None = None, exigir_admin_area: boo
     """
     from .acesso import sessao_expirada
 
-    if request.session.get('u') and sessao_expirada(request):
+    area = getattr(request.state, 'area', 'pdv')
+    # No PDV (frente operacional), a sessão permanece ativa por tempo ilimitado até clicar em "Sair".
+    # No painel Admin (e no console kura), aplica-se o timeout configurável (SESSAO_INATIVIDADE_MIN).
+    if (exigir_admin_area or area == 'admin') and request.session.get('u') and sessao_expirada(request):
         request.session['msg'] = 'Sessão encerrada por inatividade. Entre novamente.'
         raise HTTPException(status_code=307, headers={'Location': '/auth/login'})
 

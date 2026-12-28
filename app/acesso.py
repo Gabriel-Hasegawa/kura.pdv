@@ -19,10 +19,12 @@ from .security import (
     confere_senha,
     confere_totp,
     decifrar,
+    hash_senha,
     novo_segredo_totp,
     otpauth,
     qr_svg,
     usar_recuperacao,
+    validar_senha_forte,
 )
 
 TABELAS_CONTA = {
@@ -230,7 +232,7 @@ def conferir_segundo_fator(request, c: Conta, conta: dict, codigo: str, recupera
 
 
 def validar_totp_super_admin(banco: str, super_admin_id: int, codigo_totp: str) -> tuple[dict | None, str | None]:
-    """Valida o código 2FA de um SUPER_ADMIN ativo para autorizar exclusão solicitada por OPERATOR."""
+    """Valida o código 2FA de um SUPER_ADMIN ativo para autorizar exclusão ou redefinição de senha."""
     sa = db.um(
         banco,
         "SELECT id, name, email, role, totp_secret, totp_enabled, onboarding_completed, is_active "
@@ -242,6 +244,124 @@ def validar_totp_super_admin(banco: str, super_admin_id: int, codigo_totp: str) 
     if not confere_totp(decifrar(sa['totp_secret']), codigo_totp):
         return None, 'Código 2FA do Super Admin incorreto.'
     return sa, None
+
+
+def validar_totp_gestor(gestor_id: int, codigo_totp: str) -> tuple[dict | None, str | None]:
+    """Valida o código 2FA de um gestor ativo do painel central kura."""
+    g = db.um(
+        db.PLATAFORMA,
+        'SELECT id, nome, email, totp_segredo, totp_ativo, ativo '
+        'FROM gestores WHERE id = %s AND ativo = TRUE',
+        (gestor_id,),
+    )
+    if not g or not g.get('totp_ativo') or not g.get('totp_segredo'):
+        return None, 'Gestor inválido ou sem autenticador 2FA configurado.'
+    if not confere_totp(decifrar(g['totp_segredo']), codigo_totp):
+        return None, 'Código 2FA do gestor incorreto.'
+    return g, None
+
+
+def listar_aprovadores_2fa(c: Conta) -> list[dict]:
+    """Lista os SUPER_ADMIN (instância) ou gestores (kura) com 2FA ativo aptos a aprovar troca de senha."""
+    if c.tipo == 'usuario':
+        return db.todos(
+            c.banco,
+            "SELECT id, name AS nome, email FROM users "
+            "WHERE role = 'SUPER_ADMIN' AND is_active = TRUE "
+            "AND totp_enabled = TRUE AND onboarding_completed = TRUE ORDER BY name",
+        )
+    return db.todos(
+        db.PLATAFORMA,
+        'SELECT id, nome, email FROM gestores '
+        'WHERE ativo = TRUE AND totp_ativo = TRUE ORDER BY nome',
+    )
+
+
+def redefinir_senha_por_recuperacao(
+    request, c: Conta, email: str, codigo_recuperacao: str, nova_senha: str
+) -> tuple[dict | None, int, str | None]:
+    """Redefine a senha consumindo 1 código de recuperação de uso único (desvinculado imediatamente)."""
+    if origem_bloqueada(request, c):
+        return None, 0, 'Muitas tentativas a partir desta conexão. Aguarde alguns minutos.'
+    erro_forca = validar_senha_forte(nova_senha)
+    if erro_forca:
+        return None, 0, erro_forca
+
+    conta = c.por_email(email)
+    ate = _bloqueada(conta, c.tipo)
+    if ate:
+        return None, 0, msg_bloqueio(ate)
+
+    ativa = bool(conta and (conta.get('is_active') if c.tipo == 'usuario' else conta.get('ativo')))
+    if not conta or not ativa:
+        registrar_tentativa(request, c, conta, False)
+        return None, 0, 'E-mail ou código de recuperação inválido.'
+
+    hashes = (conta.get('recovery_codes_hashes') if c.tipo == 'usuario' else conta.get('recuperacao')) or []
+    resto = usar_recuperacao(codigo_recuperacao, hashes)
+    if resto is None:
+        novo_ate = registrar_tentativa(request, c, conta, False)
+        return None, 0, (msg_bloqueio(novo_ate) if novo_ate else 'Código de recuperação inválido ou já utilizado.')
+
+    novo_hash = hash_senha(nova_senha)
+    if c.tipo == 'usuario':
+        db.exe(
+            c.banco,
+            'UPDATE users SET password_hash = %s, recovery_codes_hashes = %s, '
+            'failed_login_attempts = 0, locked_until = NULL WHERE id = %s',
+            (novo_hash, Jsonb(resto), conta['id']),
+        )
+    else:
+        db.exe(
+            c.banco,
+            'UPDATE gestores SET senha_hash = %s, recuperacao = %s, '
+            'falhas = 0, bloqueado_ate = NULL WHERE id = %s',
+            (novo_hash, Jsonb(resto), conta['id']),
+        )
+    registrar_tentativa(request, c, conta, True)
+    return conta, len(resto), None
+
+
+def redefinir_senha_por_2fa_aprovador(
+    request, c: Conta, email: str, aprovador_id: int, codigo_totp: str, nova_senha: str
+) -> tuple[dict | None, dict | None, str | None]:
+    """Redefine a senha mediante autorização 2FA (TOTP) de um SUPER_ADMIN (ou gestor no kura)."""
+    if origem_bloqueada(request, c):
+        return None, None, 'Muitas tentativas a partir desta conexão. Aguarde alguns minutos.'
+    erro_forca = validar_senha_forte(nova_senha)
+    if erro_forca:
+        return None, None, erro_forca
+
+    conta = c.por_email(email)
+    ativa = bool(conta and (conta.get('is_active') if c.tipo == 'usuario' else conta.get('ativo')))
+    if not conta or not ativa:
+        registrar_tentativa(request, c, conta, False)
+        return None, None, 'Usuário não encontrado ou inativo.'
+
+    if c.tipo == 'usuario':
+        aprovador, erro_2fa = validar_totp_super_admin(c.banco, aprovador_id, codigo_totp)
+    else:
+        aprovador, erro_2fa = validar_totp_gestor(aprovador_id, codigo_totp)
+
+    if erro_2fa or not aprovador:
+        novo_ate = registrar_tentativa(request, c, conta, False)
+        return None, None, (msg_bloqueio(novo_ate) if novo_ate else (erro_2fa or 'Código 2FA inválido.'))
+
+    novo_hash = hash_senha(nova_senha)
+    if c.tipo == 'usuario':
+        db.exe(
+            c.banco,
+            'UPDATE users SET password_hash = %s, failed_login_attempts = 0, locked_until = NULL WHERE id = %s',
+            (novo_hash, conta['id']),
+        )
+    else:
+        db.exe(
+            c.banco,
+            'UPDATE gestores SET senha_hash = %s, falhas = 0, bloqueado_ate = NULL WHERE id = %s',
+            (novo_hash, conta['id']),
+        )
+    registrar_tentativa(request, c, conta, True)
+    return conta, aprovador, None
 
 
 def concluir_login(request, c: Conta, conta: dict) -> None:

@@ -36,7 +36,9 @@
       {% if user %}
         <div style="font-size:.82rem;opacity:.88;padding:4px 8px">
           <strong>{{ user.name }}</strong> · <small>{{ user.role }}</small>
-          <div><a href="/auth/sair" style="color:inherit;text-decoration:underline;font-size:.78rem">Sair</a></div>
+          <div>
+            <button type="button" onclick="abrirModal('modal-confirmar-saida')" style="background:none;border:none;padding:0;color:inherit;text-decoration:underline;font-size:.78rem;cursor:pointer">Sair</button>
+          </div>
         </div>
       {% endif %}
       <a class="kura-nav-suporte" href="/suporte?tela={{ request.url.path }}">💬 Suporte</a>
@@ -49,6 +51,23 @@
   </main>
 </div>
 {% include 'partials/modal_exclusao_2fa.html' %}
+
+<dialog id="modal-confirmar-saida" class="kura-modal" style="max-width:420px">
+  <div class="modal-head">
+    <h2 style="margin:0;font-size:1.1rem">Confirmar saída</h2>
+    <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-confirmar-saida')">✕</button>
+  </div>
+  <div class="modal-body">
+    <p style="margin:0;color:#334155">
+      Deseja realmente encerrar a sessão{% if user %} de <strong>{{ user.name }}</strong>{% endif %}?
+    </p>
+  </div>
+  <div class="modal-foot">
+    <button type="button" class="btn outline" onclick="fecharModal('modal-confirmar-saida')">Cancelar</button>
+    <a class="btn-destaque" href="/auth/sair" style="text-decoration:none">Sim, sair</a>
+  </div>
+</dialog>
+
 <script src="{{ estatico('kura.js') }}" defer></script>
 </body>
 </html>

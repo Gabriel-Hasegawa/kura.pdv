@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Esqueci a senha — {{ tema.empresa_nome }}</title>
+  {% if tema.google_fonts_url %}<link rel="stylesheet" href="{{ tema.google_fonts_url }}">{% endif %}
+  <link rel="stylesheet" href="{{ estatico('kura.css') }}">
+  <style>{{ tema.css_variables()|safe }}</style>
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="card auth-card" style="max-width:480px">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
+      {% if tema.logo_url %}<img src="{{ tema.logo_url }}" alt="{{ tema.empresa_nome }}" style="height:34px">{% endif %}
+      <div>
+        <h1 style="margin:0;font-size:1.2rem">Redefinir Senha</h1>
+        <small style="color:#64748B">{{ tema.empresa_nome }} · {{ 'Painel Administrativo' if area == 'admin' else 'PDV' }}</small>
+      </div>
+    </div>
+
+    {% if erro %}<div class="erro">{{ erro }}</div>{% endif %}
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px">
+      <button type="button" id="tab-rec" class="btn{% if metodo != 'super_admin_2fa' %}{% else %} outline{% endif %}" onclick="selecionarMetodo('recuperacao')" style="font-size:.84rem;justify-content:center">Código de Recuperação</button>
+      <button type="button" id="tab-2fa" class="btn{% if metodo == 'super_admin_2fa' %}{% else %} outline{% endif %}" onclick="selecionarMetodo('super_admin_2fa')" style="font-size:.84rem;justify-content:center">2FA de Super Admin</button>
+    </div>
+
+    <form method="post" action="/auth/esqueci-senha" id="form-esqueci-senha">
+      <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+      <input type="hidden" name="metodo" id="campo-metodo" value="{{ metodo or 'recuperacao' }}">
+
+      <div class="campo">
+        <label for="email">E-mail da conta *</label>
+        <input id="email" name="email" type="email" required value="{{ email_preenchido or '' }}" placeholder="usuario@empresa.com.br">
+      </div>
+
+      <div id="bloco-recuperacao" style="display:{% if metodo == 'super_admin_2fa' %}none{% else %}block{% endif %}">
+        <div class="campo">
+          <label for="codigo_recuperacao">Código de recuperação (uso único) *</label>
+          <input id="codigo_recuperacao" name="codigo_recuperacao" placeholder="Ex.: A1B2-C3D4-E5F6" autocomplete="one-time-code">
+          <small style="color:#64748B">Após utilizado, este código será permanentemente desvinculado da sua conta.</small>
+        </div>
+      </div>
+
+      <div id="bloco-super-admin" style="display:{% if metodo == 'super_admin_2fa' %}block{% else %}none{% endif %}">
+        <div class="campo">
+          <label for="super_admin_id">Super Admin autorizador *</label>
+          <select id="super_admin_id" name="super_admin_id">
+            <option value="">Selecione um Super Admin...</option>
+            {% for ap in aprovadores %}
+              <option value="{{ ap.id }}">{{ ap.nome }} ({{ ap.email }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="campo">
+          <label for="codigo_totp">Código 2FA (autenticador do Super Admin) *</label>
+          <input id="codigo_totp" name="codigo_totp" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+        </div>
+      </div>
+
+      <div class="campo">
+        <label for="nova_senha">Nova senha forte *</label>
+        <input id="nova_senha" name="nova_senha" type="password" required autocomplete="new-password" placeholder="Mín. 8 caracteres (maiúscula, minúscula e número)">
+      </div>
+      <div class="campo">
+        <label for="confirma">Confirmar nova senha *</label>
+        <input id="confirma" name="confirma" type="password" required autocomplete="new-password">
+      </div>
+
+      <button class="btn" style="width:100%" type="submit">Alterar senha</button>
+    </form>
+
+    <div style="margin-top:14px;text-align:center">
+      <a href="/auth/login" style="font-size:.86rem;color:#475569">← Voltar para o login</a>
+    </div>
+  </div>
+</div>
+<script>
+function selecionarMetodo(m){
+  document.getElementById('campo-metodo').value = m;
+  const isRec = m === 'recuperacao';
+  document.getElementById('bloco-recuperacao').style.display = isRec ? 'block' : 'none';
+  document.getElementById('bloco-super-admin').style.display = isRec ? 'none' : 'block';
+  document.getElementById('tab-rec').className = isRec ? 'btn' : 'btn outline';
+  document.getElementById('tab-2fa').className = isRec ? 'btn outline' : 'btn';
+}
+</script>
+</body>
+</html>

@@ -14,7 +14,7 @@
       <a class="kura-nav-item" href="/">Instâncias</a>
       <a class="kura-nav-item ativo" href="/instancias/nova">+ Nova Instância</a>
     </div>
-    <a class="kura-nav-suporte" href="/sair">Sair ({{ gestor.nome }})</a>
+    <button type="button" class="kura-nav-suporte" onclick="document.getElementById('modal-confirmar-saida-console').showModal()" style="cursor:pointer;border:none">Sair ({{ gestor.nome }})</button>
   </nav>
   <main class="kura-main" style="max-width:920px">
     <h1 style="margin-top:0">Provisionar Nova Instância no kura</h1>
@@ -124,5 +124,6 @@
   });
 })();
 </script>
+{% include 'partials/modal_saida_console.html' %}
 </body>
 </html>
