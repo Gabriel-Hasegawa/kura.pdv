@@ -245,3 +245,56 @@ def test_kardex_trava_modulo_403_e_migration_imutavel(monkeypatch):
     assert 'notes' in mig008
     assert "'BALANCE'" in mig008
     assert 'trg_stock_movements_imutavel' in mig008
+
+
+def test_modal_falta_estoque_pedido_lista_ate_5_itens_e_exibe_e_mais(monkeypatch):
+    """Ao tentar lançar estoque com >5 itens faltantes, exibe modal com os 5 primeiros + '... e mais'."""
+    from types import SimpleNamespace
+    from app import pedidos_venda as PV
+
+    fake = FakeDBKardex()
+    # Cria 7 produtos com saldo 0
+    fake.items = [
+        {
+            'id': idx,
+            'code': str(idx),
+            'gtin': None,
+            'type': 'PRODUCT',
+            'name': f'Produto Falta {idx}',
+            'sale_price': Decimal('10.00'),
+            'cost_price': None,
+            'stock_quantity': Decimal('0'),
+            'deleted_at': None,
+        }
+        for idx in range(1, 8)
+    ]
+    monkeypatch.setattr(db, 'um', fake.um)
+
+    # 1. Verifica coleta de todos os 7 faltantes
+    itens_ped = [
+        {'item_id': idx, 'code': str(idx), 'description': f'Produto Falta {idx}', 'quantity': Decimal('2')}
+        for idx in range(1, 8)
+    ]
+    faltantes = PV._verificar_faltas_estoque('kura_teste', itens_ped)
+    assert len(faltantes) == 7
+
+    # 2. Cenário com 3 faltantes -> lista os 3, tem_mais=False
+    req3 = SimpleNamespace(session={})
+    PV._registrar_modal_falta_estoque(req3, '10', faltantes[:3])
+    m3 = req3.session['falta_estoque_modal']
+    assert len(m3['itens']) == 3
+    assert m3['tem_mais'] is False
+
+    # 3. Cenário com 7 faltantes -> exibe apenas os 5 primeiros + tem_mais=True (restantes=2)
+    req7 = SimpleNamespace(session={})
+    PV._registrar_modal_falta_estoque(req7, '11', faltantes)
+    m7 = req7.session['falta_estoque_modal']
+    assert len(m7['itens']) == 5
+    assert [i['code'] for i in m7['itens']] == ['1', '2', '3', '4', '5']
+    assert m7['tem_mais'] is True
+    assert m7['restantes'] == 2
+
+    # 4. Template pedidos.html possui o modal e o texto "... e mais"
+    pedidos_html = (ROOT / 'app' / 'templates' / 'pdv' / 'pedidos.html').read_text(encoding='utf-8')
+    assert 'id="modal-falta-estoque"' in pedidos_html
+    assert '... e mais' in pedidos_html

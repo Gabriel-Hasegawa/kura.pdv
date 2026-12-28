@@ -101,6 +101,56 @@ def _gravar_contas_do_pedido(banco: str, ped: dict, user_id: int, parcelas_valid
     return len(parcelas_validas)
 
 
+def _verificar_faltas_estoque(banco: str, itens_prod: list[dict]) -> list[dict]:
+    """Verifica o saldo de TODOS os itens físicos do pedido (acumulando linhas repetidas)
+    e retorna a lista completa de itens sem saldo suficiente."""
+    agrupado: dict[int, dict] = {}
+    ordem_ids: list[int] = []
+    for it in itens_prod:
+        iid = int(it['item_id'])
+        qtd = Decimal(str(it['quantity']))
+        if iid not in agrupado:
+            ordem_ids.append(iid)
+            agrupado[iid] = {
+                'item_id': iid,
+                'code': str(it.get('code') or ''),
+                'description': str(it.get('description') or ''),
+                'quantity': qtd,
+            }
+        else:
+            agrupado[iid]['quantity'] += qtd
+
+    faltantes: list[dict] = []
+    for iid in ordem_ids:
+        it = agrupado[iid]
+        cat = db.um(
+            banco,
+            'SELECT id, code, name, stock_quantity FROM catalog_items WHERE id = %s AND deleted_at IS NULL',
+            (iid,),
+        )
+        saldo = Decimal(str(cat['stock_quantity'])) if cat else Decimal('0')
+        qtd = it['quantity']
+        if not cat or saldo < qtd:
+            faltantes.append({
+                'code': it['code'] or (cat['code'] if cat else ''),
+                'name': it['description'] or (cat['name'] if cat else ''),
+                'solicitado': format(qtd.normalize(), 'f') if qtd != 0 else '0',
+                'disponivel': format(saldo.normalize(), 'f') if saldo != 0 else '0',
+            })
+    return faltantes
+
+
+def _registrar_modal_falta_estoque(request: Request, order_code: str, faltantes: list[dict]) -> None:
+    """Salva o resumo dos itens faltantes na sessão para abrir o modal na tela /pedidos (máx. 5 + '... e mais')."""
+    request.session['falta_estoque_modal'] = {
+        'order_code': str(order_code),
+        'itens': faltantes[:5],
+        'tem_mais': len(faltantes) > 5,
+        'restantes': max(0, len(faltantes) - 5),
+        'total_faltantes': len(faltantes),
+    }
+
+
 @r.get('', response_class=HTMLResponse)
 def listar_pedidos(request: Request, codigo: str = '', nome: str = '', data: str = ''):
     u = W.exige(request, 'acessar_pdv')
@@ -138,6 +188,7 @@ def listar_pedidos(request: Request, codigo: str = '', nome: str = '', data: str
         'SELECT id, code, type, name, sale_price, stock_quantity FROM catalog_items '
         'WHERE deleted_at IS NULL ORDER BY name',
     )
+    falta_estoque_modal = request.session.pop('falta_estoque_modal', None)
     return W.templates.TemplateResponse(
         request,
         'pdv/pedidos.html',
@@ -148,6 +199,7 @@ def listar_pedidos(request: Request, codigo: str = '', nome: str = '', data: str
             pedidos=pedidos,
             clientes=lista_clientes,
             catalogo=lista_itens,
+            falta_estoque_modal=falta_estoque_modal,
             filtro_codigo=codigo,
             filtro_nome=nome,
             filtro_data=data,
@@ -252,15 +304,11 @@ async def criar_pedido(request: Request):
     # Lançamento imediato de estoque (se marcado no modal)
     if f.get('lancar_estoque_agora') == '1' and tem_produto:
         itens_prod = [i for i in itens if i['item_type'] == 'PRODUCT']
-        falta = None
-        for it in itens_prod:
-            cat = db.um(banco, 'SELECT id, stock_quantity FROM catalog_items WHERE id = %s AND deleted_at IS NULL', (it['item_id'],))
-            saldo = Decimal(str(cat['stock_quantity'])) if cat else Decimal('0')
-            if not cat or saldo < Decimal(str(it['quantity'])):
-                falta = f"{it['code']}/{it['description']}"
-                break
-        if falta:
-            msgs.append(f"Lançamento inválido por falta do item '{falta}' da lista.")
+        faltantes = _verificar_faltas_estoque(banco, itens_prod)
+        if faltantes:
+            _registrar_modal_falta_estoque(request, ped['code'], faltantes)
+            primeiro = f"{faltantes[0]['code']}/{faltantes[0]['name']}"
+            msgs.append(f"Lançamento inválido por falta do item '{primeiro}' da lista.")
         else:
             ped_obs = EST.observacao_venda({'code': ped['code'], 'origin': 'DIRECT'})
             for it in itens_prod:
@@ -621,21 +669,15 @@ async def lancar_estoque(request: Request, oid: int):
         return W.ir('/pedidos', f"Pedido {ped['code']} não possui itens físicos (apenas serviços).", request)
 
     # 1ª passagem: valida saldo de TODOS os produtos antes de realizar qualquer baixa
-    for it in itens_prod:
-        cat = db.um(
-            banco,
-            'SELECT id, code, name, stock_quantity FROM catalog_items WHERE id = %s AND deleted_at IS NULL',
-            (it['item_id'],),
+    faltantes = _verificar_faltas_estoque(banco, itens_prod)
+    if faltantes:
+        _registrar_modal_falta_estoque(request, ped['code'], faltantes)
+        primeiro = f"{faltantes[0]['code']}/{faltantes[0]['name']}"
+        return W.ir(
+            '/pedidos',
+            f"Lançamento inválido por falta do item '{primeiro}' da lista",
+            request,
         )
-        saldo = Decimal(str(cat['stock_quantity'])) if cat else Decimal('0')
-        qtd = Decimal(str(it['quantity']))
-        if not cat or saldo < qtd:
-            rotulo_item = f"{it['code']}/{it['description']}"
-            return W.ir(
-                '/pedidos',
-                f"Lançamento inválido por falta do item '{rotulo_item}' da lista",
-                request,
-            )
 
     # 2ª passagem: efetua baixa e grava stock_movements (OUT) com saldo e observação automática
     obs_venda = EST.observacao_venda(ped)

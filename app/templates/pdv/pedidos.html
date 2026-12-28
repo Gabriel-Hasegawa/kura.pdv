@@ -216,4 +216,54 @@ async function abrirEditarPedido(oid){
   abrirModal('modal-novo-pedido');
 }
 </script>
+
+{% if falta_estoque_modal %}
+<dialog id="modal-falta-estoque" class="kura-modal" style="max-width:540px">
+  <div class="modal-head">
+    <h2 style="margin:0;font-size:1.1rem;color:#991B1B">Não foi possível lançar o estoque</h2>
+    <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-falta-estoque')">✕</button>
+  </div>
+  <div class="modal-body">
+    <p style="margin-top:0;color:#334155">
+      O lançamento de estoque do pedido <strong><code>{{ falta_estoque_modal.order_code }}</code></strong> foi bloqueado por falta de saldo disponível para
+      {% if falta_estoque_modal.total_faltantes == 1 %}
+        o seguinte item:
+      {% else %}
+        os seguintes itens:
+      {% endif %}
+    </p>
+    <ul style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px">
+      {% for fi in falta_estoque_modal.itens %}
+        <li style="background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div>
+            <strong><code>{{ fi.code }}</code> — {{ fi.name }}</strong>
+          </div>
+          <small style="color:#991B1B;font-weight:600">
+            Disponível: {{ fi.disponivel }} · Solicitado: {{ fi.solicitado }}
+          </small>
+        </li>
+      {% endfor %}
+      {% if falta_estoque_modal.tem_mais %}
+        <li style="background:#FFFBEB;border:1px dashed #F59E0B;border-radius:8px;padding:10px 12px;text-align:center;font-weight:700;color:#92400E">
+          ... e mais ({{ falta_estoque_modal.restantes }} outro{% if falta_estoque_modal.restantes > 1 %}s{% endif %} ite{% if falta_estoque_modal.restantes > 1 %}ns{% else %}m{% endif %} sem estoque)
+        </li>
+      {% endif %}
+    </ul>
+  </div>
+  <div class="modal-foot">
+    <a class="btn outline" href="/estoque" style="text-decoration:none">Ir para Controle de Estoque</a>
+    <button type="button" class="btn-destaque" onclick="fecharModal('modal-falta-estoque')">Entendi</button>
+  </div>
+</dialog>
+<script>
+window.addEventListener('DOMContentLoaded', function(){
+  if (typeof abrirModal === 'function') {
+    abrirModal('modal-falta-estoque');
+  } else {
+    const dlg = document.getElementById('modal-falta-estoque');
+    if (dlg && !dlg.open) dlg.showModal();
+  }
+});
+</script>
+{% endif %}
 {% endblock %}
