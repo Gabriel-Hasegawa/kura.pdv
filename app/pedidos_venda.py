@@ -152,9 +152,11 @@ def _registrar_modal_falta_estoque(request: Request, order_code: str, faltantes:
 
 
 @r.get('', response_class=HTMLResponse)
-def listar_pedidos(request: Request, codigo: str = '', nome: str = '', data: str = ''):
+def listar_pedidos(request: Request, codigo: str = '', nome: str = '', data: str = '', pagina: int = 1):
     u = W.exige(request, 'acessar_pdv')
     inst = request.state.instancia
+    pag = W.normalizar_pagina(pagina)
+    offset = (pag - 1) * W.POR_PAGINA
 
     clausulas = ['o.deleted_at IS NULL']
     params: list = []
@@ -175,9 +177,11 @@ def listar_pedidos(request: Request, codigo: str = '', nome: str = '', data: str
         'FROM sales_orders o '
         'JOIN customers c ON c.id = o.customer_id '
         'WHERE ' + ' AND '.join(clausulas) + ' '
-        'ORDER BY o.id DESC LIMIT 200'
+        'ORDER BY o.id DESC LIMIT 31 OFFSET %s'
     )
-    pedidos = db.todos(inst['banco'], query, tuple(params))
+    params.append(offset)
+    rows = db.todos(inst['banco'], query, tuple(params))
+    pedidos, paginacao = W.montar_paginacao(request, rows, pagina=pag)
     lista_clientes = db.todos(
         inst['banco'],
         'SELECT id, code, name, is_system_default FROM customers WHERE deleted_at IS NULL '
@@ -197,6 +201,7 @@ def listar_pedidos(request: Request, codigo: str = '', nome: str = '', data: str
             user=u,
             atual='/pedidos',
             pedidos=pedidos,
+            paginacao=paginacao,
             clientes=lista_clientes,
             catalogo=lista_itens,
             falta_estoque_modal=falta_estoque_modal,

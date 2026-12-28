@@ -170,16 +170,22 @@ def sair(request: Request):
 
 
 @r.get('/', response_class=HTMLResponse)
-def index(request: Request):
+def index(request: Request, pagina: int = 1):
     g = _exige_gestor(request)
-    instancias = db.todos(
+    pag = W.normalizar_pagina(pagina)
+    offset = (pag - 1) * W.POR_PAGINA
+    rows = db.todos(
         db.PLATAFORMA,
         'SELECT id, slug, nome, dominio_base, dominio_pdv, dominio_admin, max_users, '
         'logo_url, cor_primaria, cor_secundaria, fonte, navbar_posicao, ativo, criado_em '
-        'FROM instancias ORDER BY id DESC',
+        'FROM instancias ORDER BY id DESC LIMIT 31 OFFSET %s',
+        (offset,),
     )
+    instancias, paginacao = W.montar_paginacao(request, rows, pagina=pag)
     return W.templates.TemplateResponse(
-        request, 'console/index.html', {'request': request, 'gestor': g, 'instancias': instancias}
+        request,
+        'console/index.html',
+        {'request': request, 'gestor': g, 'instancias': instancias, 'paginacao': paginacao},
     )
 
 

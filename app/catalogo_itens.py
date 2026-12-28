@@ -115,10 +115,12 @@ def alerta_fiscal_item(tipo: str, *, ncm: str, cest: str, service_code_lc116: st
 
 
 @r.get('', response_class=HTMLResponse)
-def listar_itens(request: Request, codigo: str = '', nome: str = '', data: str = '', tipo: str = ''):
+def listar_itens(request: Request, codigo: str = '', nome: str = '', data: str = '', tipo: str = '', pagina: int = 1):
     u = W.exige(request, 'acessar_pdv')
     W.check_module_access(request, 'produtos_estoque', u)
     inst = request.state.instancia
+    pag = W.normalizar_pagina(pagina)
+    offset = (pag - 1) * W.POR_PAGINA
 
     clausulas = ['deleted_at IS NULL']
     params: list = []
@@ -140,9 +142,11 @@ def listar_itens(request: Request, codigo: str = '', nome: str = '', data: str =
         'SELECT id, code, type, name, sale_price, cost_price, stock_quantity, '
         'ncm, cest, cfop, origin, service_code_lc116, cnae, iss_rate, created_at '
         'FROM catalog_items WHERE ' + ' AND '.join(clausulas) + ' '
-        'ORDER BY id DESC LIMIT 200'
+        'ORDER BY id DESC LIMIT 31 OFFSET %s'
     )
-    itens = db.todos(inst['banco'], query, tuple(params))
+    params.append(offset)
+    rows = db.todos(inst['banco'], query, tuple(params))
+    itens, paginacao = W.montar_paginacao(request, rows, pagina=pag)
 
     return W.templates.TemplateResponse(
         request,
@@ -152,6 +156,7 @@ def listar_itens(request: Request, codigo: str = '', nome: str = '', data: str =
             user=u,
             atual='/itens',
             itens=itens,
+            paginacao=paginacao,
             filtro_codigo=codigo,
             filtro_nome=nome,
             filtro_data=data,

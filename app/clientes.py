@@ -86,9 +86,11 @@ def _formatar_telefone(raw: str) -> str | None:
 
 
 @r.get('', response_class=HTMLResponse)
-def listar_clientes(request: Request, codigo: str = '', nome: str = '', data: str = ''):
+def listar_clientes(request: Request, codigo: str = '', nome: str = '', data: str = '', pagina: int = 1):
     u = W.exige(request, 'acessar_pdv')
     inst = request.state.instancia
+    pag = W.normalizar_pagina(pagina)
+    offset = (pag - 1) * W.POR_PAGINA
 
     clausulas = ['deleted_at IS NULL']
     params: list = []
@@ -105,9 +107,11 @@ def listar_clientes(request: Request, codigo: str = '', nome: str = '', data: st
     query = (
         'SELECT id, code, person_type, name, document, email, phone, is_system_default, created_at '
         'FROM customers WHERE ' + ' AND '.join(clausulas) + ' '
-        'ORDER BY is_system_default DESC, id DESC LIMIT 200'
+        'ORDER BY is_system_default DESC, id DESC LIMIT 31 OFFSET %s'
     )
-    clientes = db.todos(inst['banco'], query, tuple(params))
+    params.append(offset)
+    rows = db.todos(inst['banco'], query, tuple(params))
+    clientes, paginacao = W.montar_paginacao(request, rows, pagina=pag)
 
     return W.templates.TemplateResponse(
         request,
@@ -117,6 +121,7 @@ def listar_clientes(request: Request, codigo: str = '', nome: str = '', data: st
             user=u,
             atual='/clientes',
             clientes=clientes,
+            paginacao=paginacao,
             filtro_codigo=codigo,
             filtro_nome=nome,
             filtro_data=data,

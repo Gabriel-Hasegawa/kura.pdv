@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -69,6 +70,47 @@ async def ler_form(request: Request) -> dict:
     if not esperado or not hmac.compare_digest(esperado, enviado):
         raise HTTPException(400, 'Formulário expirado ou token CSRF inválido. Recarregue e tente novamente.')
     return {k: (v.strip() if isinstance(v, str) else v) for k, v in f.items()}
+
+
+POR_PAGINA = 30
+
+
+def normalizar_pagina(pagina: int | str | None) -> int:
+    try:
+        p = int(pagina or 1)
+    except (TypeError, ValueError):
+        return 1
+    return p if p >= 1 else 1
+
+
+def montar_paginacao(
+    request: Request,
+    rows: list,
+    *,
+    pagina: int = 1,
+    por_pagina: int = POR_PAGINA,
+    param: str = 'pagina',
+) -> tuple[list, dict]:
+    """Fatia no máximo `por_pagina` (30) linhas e monta URLs de navegação preservando os filtros."""
+    p = normalizar_pagina(pagina)
+    tem_proxima = len(rows) > por_pagina
+    itens = rows[:por_pagina]
+    qs_base = [(k, v) for k, v in request.query_params.multi_items() if k != param]
+    caminho = request.url.path
+
+    def _url(num: int) -> str:
+        pares = qs_base + [(param, str(num))]
+        return f'{caminho}?{urlencode(pares)}'
+
+    return itens, {
+        'pagina': p,
+        'por_pagina': por_pagina,
+        'qtd_exibida': len(itens),
+        'tem_anterior': p > 1,
+        'tem_proxima': tem_proxima,
+        'url_anterior': _url(p - 1) if p > 1 else '',
+        'url_proxima': _url(p + 1) if tem_proxima else '',
+    }
 
 
 def ir(url: str, msg: str = '', request: Request | None = None) -> RedirectResponse:

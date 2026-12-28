@@ -68,10 +68,12 @@ def _parse_itens_form(banco: str, itens_json: str) -> list[dict]:
 
 
 @r.get('', response_class=HTMLResponse)
-def listar_propostas(request: Request, codigo: str = '', nome: str = '', data: str = ''):
+def listar_propostas(request: Request, codigo: str = '', nome: str = '', data: str = '', pagina: int = 1):
     u = W.exige(request, 'acessar_pdv')
     W.check_module_access(request, 'proposta_comercial', u)
     inst = request.state.instancia
+    pag = W.normalizar_pagina(pagina)
+    offset = (pag - 1) * W.POR_PAGINA
 
     clausulas = ['p.deleted_at IS NULL']
     params: list = []
@@ -92,9 +94,11 @@ def listar_propostas(request: Request, codigo: str = '', nome: str = '', data: s
         'FROM proposals p '
         'JOIN customers c ON c.id = p.customer_id '
         'WHERE ' + ' AND '.join(clausulas) + ' '
-        'ORDER BY p.id DESC LIMIT 200'
+        'ORDER BY p.id DESC LIMIT 31 OFFSET %s'
     )
-    propostas = db.todos(inst['banco'], query, tuple(params))
+    params.append(offset)
+    rows = db.todos(inst['banco'], query, tuple(params))
+    propostas, paginacao = W.montar_paginacao(request, rows, pagina=pag)
     lista_clientes = db.todos(
         inst['banco'],
         'SELECT id, code, name, is_system_default FROM customers WHERE deleted_at IS NULL '
@@ -114,6 +118,7 @@ def listar_propostas(request: Request, codigo: str = '', nome: str = '', data: s
             user=u,
             atual='/propostas',
             propostas=propostas,
+            paginacao=paginacao,
             clientes=lista_clientes,
             catalogo=lista_itens,
             filtro_codigo=codigo,

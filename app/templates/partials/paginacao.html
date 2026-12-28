@@ -1,0 +1,21 @@
+{% if paginacao is defined and (paginacao.tem_anterior or paginacao.tem_proxima or paginacao.qtd_exibida > 0) %}
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;padding-top:12px;border-top:1px solid #E2E8F0;flex-wrap:wrap;font-size:.86rem;color:#475569">
+  <span>
+    Página <strong>{{ paginacao.pagina }}</strong> · Exibindo <strong>{{ paginacao.qtd_exibida }}</strong> registro(s) (máx. {{ paginacao.por_pagina }} por página)
+  </span>
+  {% if paginacao.tem_anterior or paginacao.tem_proxima %}
+    <div style="display:flex;gap:8px">
+      {% if paginacao.tem_anterior %}
+        <a class="btn outline" style="padding:5px 12px;font-size:.84rem;text-decoration:none" href="{{ paginacao.url_anterior }}">← Anterior</a>
+      {% else %}
+        <button class="btn outline" style="padding:5px 12px;font-size:.84rem;opacity:.45" type="button" disabled>← Anterior</button>
+      {% endif %}
+      {% if paginacao.tem_proxima %}
+        <a class="btn" style="padding:5px 12px;font-size:.84rem;text-decoration:none" href="{{ paginacao.url_proxima }}">Próxima →</a>
+      {% else %}
+        <button class="btn outline" style="padding:5px 12px;font-size:.84rem;opacity:.45" type="button" disabled>Próxima →</button>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>
+{% endif %}

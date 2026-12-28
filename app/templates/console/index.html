@@ -50,6 +50,7 @@
             {% endfor %}
           </tbody>
         </table>
+        {% include 'partials/paginacao.html' %}
       {% else %}
         <p style="color:#64748B">Nenhuma instância cadastrada ainda.</p>
       {% endif %}

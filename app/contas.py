@@ -48,10 +48,12 @@ def _dec_input(val: str) -> Decimal:
 
 
 @r.get('', response_class=HTMLResponse)
-def listar_contas(request: Request, nome: str = '', data: str = ''):
+def listar_contas(request: Request, nome: str = '', data: str = '', pagina: int = 1):
     u = W.exige(request, 'acessar_pdv')
     W.check_module_access(request, 'contas', u)
     inst = request.state.instancia
+    pag = W.normalizar_pagina(pagina)
+    offset = (pag - 1) * W.POR_PAGINA
 
     clausulas = ["a.status <> 'CANCELED'"]
     params: list = []
@@ -72,9 +74,11 @@ def listar_contas(request: Request, nome: str = '', data: str = ''):
         'JOIN customers c ON c.id = a.customer_id '
         'JOIN sales_orders o ON o.id = a.sales_order_id '
         'WHERE ' + ' AND '.join(clausulas) + ' '
-        'ORDER BY a.due_date ASC, a.id DESC LIMIT 250'
+        'ORDER BY a.due_date ASC, a.id DESC LIMIT 31 OFFSET %s'
     )
-    rows = db.todos(inst['banco'], query, tuple(params))
+    params.append(offset)
+    rows_raw = db.todos(inst['banco'], query, tuple(params))
+    rows, paginacao = W.montar_paginacao(request, rows_raw, pagina=pag)
 
     hoje = config.hoje()
     contas = []
@@ -119,6 +123,7 @@ def listar_contas(request: Request, nome: str = '', data: str = ''):
             user=u,
             atual='/contas',
             contas=contas,
+            paginacao=paginacao,
             filtro_nome=nome,
             filtro_data=data,
         ),

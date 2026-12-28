@@ -53,14 +53,18 @@ def admin_home(request: Request):
 
 
 @r.get('/usuarios', response_class=HTMLResponse)
-def listar_usuarios(request: Request):
+def listar_usuarios(request: Request, pagina: int = 1):
     u = W.exige(request, 'gerenciar_usuarios', exigir_admin_area=True)
     inst = request.state.instancia
-    lista = db.todos(
+    pag = W.normalizar_pagina(pagina)
+    offset = (pag - 1) * W.POR_PAGINA
+    rows = db.todos(
         inst['banco'],
         'SELECT id, name, cpf, email, role, onboarding_completed, totp_enabled, is_active, created_at '
-        'FROM users ORDER BY id',
+        'FROM users ORDER BY id LIMIT 31 OFFSET %s',
+        (offset,),
     )
+    lista, paginacao = W.montar_paginacao(request, rows, pagina=pag)
     ativos = CV.contar_usuarios_ativos(inst['banco'])
     return W.templates.TemplateResponse(
         request,
@@ -70,6 +74,7 @@ def listar_usuarios(request: Request):
             user=u,
             atual='/usuarios',
             usuarios=lista,
+            paginacao=paginacao,
             usuarios_ativos=ativos,
             max_users=inst['max_users'],
         ),
@@ -219,9 +224,11 @@ async def reenviar_convite(request: Request, uid: int):
 
 
 @r.get('/auditoria', response_class=HTMLResponse)
-def ver_auditoria(request: Request, acao: str = '', tabela: str = '', data_ini: str = '', data_fim: str = ''):
+def ver_auditoria(request: Request, acao: str = '', tabela: str = '', data_ini: str = '', data_fim: str = '', pagina: int = 1):
     u = W.exige(request, 'ver_auditoria', exigir_admin_area=True)
     inst = request.state.instancia
+    pag = W.normalizar_pagina(pagina)
+    offset = (pag - 1) * W.POR_PAGINA
 
     # Filtros 100% parametrizados (zero interpolação de entrada do usuário)
     clausulas = ['1 = 1']
@@ -247,9 +254,11 @@ def ver_auditoria(request: Request, acao: str = '', tabela: str = '', data_ini: 
         'LEFT JOIN users req ON req.id = a.requested_by_user_id '
         'LEFT JOIN users apr ON apr.id = a.approved_by_super_admin_id '
         'WHERE ' + ' AND '.join(clausulas) + ' '
-        'ORDER BY a.id DESC LIMIT 200'
+        'ORDER BY a.id DESC LIMIT 31 OFFSET %s'
     )
-    logs = db.todos(inst['banco'], query, tuple(params))
+    params.append(offset)
+    rows_logs = db.todos(inst['banco'], query, tuple(params))
+    logs, paginacao = W.montar_paginacao(request, rows_logs, pagina=pag)
 
     return W.templates.TemplateResponse(
         request,
@@ -259,6 +268,7 @@ def ver_auditoria(request: Request, acao: str = '', tabela: str = '', data_ini: 
             user=u,
             atual='/auditoria',
             logs=logs,
+            paginacao=paginacao,
             filtro_acao=acao,
             filtro_tabela=tabela,
             filtro_data_ini=data_ini,
@@ -269,11 +279,13 @@ def ver_auditoria(request: Request, acao: str = '', tabela: str = '', data_ini: 
 
 
 @r.get('/relatorios', response_class=HTMLResponse)
-def ver_relatorios(request: Request, data_ini: str = '', data_fim: str = ''):
+def ver_relatorios(request: Request, data_ini: str = '', data_fim: str = '', pagina: int = 1):
     """Relatórios de venda por usuário e histórico de lançamentos financeiros (apenas SUPER_ADMIN / DEVELOPER)."""
     u = W.exige(request, 'ver_relatorios', exigir_admin_area=True)
     inst = request.state.instancia
     banco = inst['banco']
+    pag = W.normalizar_pagina(pagina)
+    offset = (pag - 1) * W.POR_PAGINA
 
     clausulas_ped = ['o.deleted_at IS NULL']
     params_ped: list = []
@@ -291,9 +303,11 @@ def ver_relatorios(request: Request, data_ini: str = '', data_fim: str = ''):
         'JOIN users u ON u.id = o.user_id '
         'JOIN customers c ON c.id = o.customer_id '
         'WHERE ' + ' AND '.join(clausulas_ped) + ' '
-        'ORDER BY o.id DESC LIMIT 200'
+        'ORDER BY o.id DESC LIMIT 31 OFFSET %s'
     )
-    vendas = db.todos(banco, q_vendas, tuple(params_ped))
+    params_ped.append(offset)
+    rows_vendas = db.todos(banco, q_vendas, tuple(params_ped))
+    vendas, paginacao = W.montar_paginacao(request, rows_vendas, pagina=pag)
 
     q_pagamentos = (
         'SELECT p.id, p.paid_value, p.payment_date, p.payment_method, '
@@ -301,7 +315,7 @@ def ver_relatorios(request: Request, data_ini: str = '', data_fim: str = ''):
         'FROM account_payments p '
         'JOIN accounts_receivable a ON a.id = p.account_id '
         'JOIN users u ON u.id = p.registered_by_user_id '
-        'ORDER BY p.payment_date DESC, p.id DESC LIMIT 100'
+        'ORDER BY p.payment_date DESC, p.id DESC LIMIT 30'
     )
     pagamentos = db.todos(banco, q_pagamentos)
 
@@ -316,6 +330,7 @@ def ver_relatorios(request: Request, data_ini: str = '', data_fim: str = ''):
             user=u,
             atual='/relatorios',
             vendas=vendas,
+            paginacao=paginacao,
             pagamentos=pagamentos,
             total_vendas=total_vendas,
             total_recebido=total_recebido,

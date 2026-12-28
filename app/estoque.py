@@ -166,10 +166,13 @@ def listar_movimentacoes(
     data: str = '',
     data_inicio: str = '',
     data_fim: str = '',
+    pagina: int = 1,
 ):
     u = W.exige(request, 'acessar_pdv')
     W.check_module_access(request, 'produtos_estoque', u)
     inst = request.state.instancia
+    pag = W.normalizar_pagina(pagina)
+    offset = (pag - 1) * W.POR_PAGINA
 
     # Suporta redirecionamento via /estoque?item={código} vindo da tela de Produtos
     cod_efetivo = (codigo or item or '').strip()
@@ -204,9 +207,11 @@ def listar_movimentacoes(
         'JOIN users u ON u.id = m.user_id '
         'LEFT JOIN sales_orders o ON o.id = m.sales_order_id '
         'WHERE ' + ' AND '.join(clausulas) + ' '
-        'ORDER BY m.created_at DESC, m.id DESC LIMIT 300'
+        'ORDER BY m.created_at DESC, m.id DESC LIMIT 31 OFFSET %s'
     )
-    raw_movs = db.todos(inst['banco'], query, tuple(params))
+    params.append(offset)
+    rows_movs = db.todos(inst['banco'], query, tuple(params))
+    raw_movs, paginacao = W.montar_paginacao(request, rows_movs, pagina=pag)
     movs = []
     for m in raw_movs:
         d = dict(m)
@@ -238,6 +243,7 @@ def listar_movimentacoes(
             user=u,
             atual='/estoque',
             movimentacoes=movs,
+            paginacao=paginacao,
             produtos=produtos,
             filtro_codigo=cod_efetivo,
             filtro_nome=nome,
