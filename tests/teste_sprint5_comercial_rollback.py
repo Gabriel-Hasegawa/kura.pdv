@@ -198,6 +198,11 @@ class FakeDBSprint5:
         if s.startswith('INSERT INTO account_payments'):
             self.account_payments.append({'account_id': params[0], 'paid_value': params[1], 'payment_method': params[2]})
             return None
+        if 'UPDATE catalog_items SET stock_quantity = %s WHERE id = %s' in s:
+            for it in self.catalog_items:
+                if it['id'] == params[1]:
+                    it['stock_quantity'] = Decimal(str(params[0]))
+            return None
         if 'UPDATE catalog_items SET stock_quantity = stock_quantity - %s' in s:
             for it in self.catalog_items:
                 if it['id'] == params[1]:
@@ -209,6 +214,19 @@ class FakeDBSprint5:
                     it['stock_quantity'] += Decimal(str(params[0]))
             return None
         if s.startswith('INSERT INTO stock_movements'):
+            if 'balance_after' in s:
+                self.stock_movements.append({
+                    'id': len(self.stock_movements) + 1,
+                    'item_id': params[0],
+                    'sales_order_id': params[1],
+                    'user_id': params[2],
+                    'movement_type': params[3],
+                    'quantity': params[4],
+                    'balance_after': params[5],
+                    'notes': params[6],
+                    'created_at': datetime.now(timezone.utc),
+                })
+                return None
             mtype = 'OUT' if "'OUT'" in s else ('ROLLBACK' if "'ROLLBACK'" in s else 'IN')
             if 'NULL' in s:
                 self.stock_movements.append({'id': len(self.stock_movements) + 1, 'item_id': params[0], 'sales_order_id': None, 'user_id': params[1], 'movement_type': mtype, 'quantity': params[2], 'created_at': datetime.now(timezone.utc)})

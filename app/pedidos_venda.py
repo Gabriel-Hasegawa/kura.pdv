@@ -17,7 +17,7 @@ from decimal import Decimal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from psycopg.types.json import Jsonb
-from . import clientes as CLI, config, db, financeiro_motor as FM, propostas as PRP, sequencia as SEQ, web as W
+from . import clientes as CLI, config, db, estoque as EST, financeiro_motor as FM, propostas as PRP, sequencia as SEQ, web as W
 
 r = APIRouter(prefix='/_pdv/pedidos')
 
@@ -262,12 +262,16 @@ async def criar_pedido(request: Request):
         if falta:
             msgs.append(f"Lançamento inválido por falta do item '{falta}' da lista.")
         else:
+            ped_obs = EST.observacao_venda({'code': ped['code'], 'origin': 'DIRECT'})
             for it in itens_prod:
-                db.exe(banco, 'UPDATE catalog_items SET stock_quantity = stock_quantity - %s WHERE id = %s', (it['quantity'], it['item_id']))
-                db.exe(
+                EST.registrar_movimento_estoque(
                     banco,
-                    "INSERT INTO stock_movements (item_id, sales_order_id, user_id, movement_type, quantity) VALUES (%s, %s, %s, 'OUT', %s)",
-                    (it['item_id'], ped['id'], u['id'], it['quantity']),
+                    item_id=it['item_id'],
+                    user_id=u['id'],
+                    movement_type='OUT',
+                    valor=Decimal(str(it['quantity'])),
+                    notes=ped_obs,
+                    sales_order_id=ped['id'],
                 )
             db.exe(banco, "UPDATE sales_orders SET stock_status = 'LAUNCHED' WHERE id = %s", (ped['id'],))
             msgs.append('Estoque lançado.')
@@ -493,17 +497,16 @@ async def estornar_estoque(request: Request, oid: int):
         "SELECT item_id, quantity FROM sales_order_items WHERE sales_order_id = %s AND item_type = 'PRODUCT'",
         (oid,),
     )
+    obs_est = EST.observacao_estorno(ped)
     for it in itens_prod:
-        db.exe(
+        EST.registrar_movimento_estoque(
             banco,
-            'UPDATE catalog_items SET stock_quantity = stock_quantity + %s WHERE id = %s',
-            (it['quantity'], it['item_id']),
-        )
-        db.exe(
-            banco,
-            "INSERT INTO stock_movements (item_id, sales_order_id, user_id, movement_type, quantity) "
-            "VALUES (%s, %s, %s, 'ROLLBACK', %s)",
-            (it['item_id'], oid, u['id'], it['quantity']),
+            item_id=it['item_id'],
+            user_id=u['id'],
+            movement_type='ROLLBACK',
+            valor=Decimal(str(it['quantity'])),
+            notes=obs_est,
+            sales_order_id=oid,
         )
     db.exe(banco, "UPDATE sales_orders SET stock_status = 'PENDING' WHERE id = %s", (oid,))
     W.auditar(
@@ -634,18 +637,17 @@ async def lancar_estoque(request: Request, oid: int):
                 request,
             )
 
-    # 2ª passagem: efetua baixa e grava stock_movements (OUT)
+    # 2ª passagem: efetua baixa e grava stock_movements (OUT) com saldo e observação automática
+    obs_venda = EST.observacao_venda(ped)
     for it in itens_prod:
-        db.exe(
+        EST.registrar_movimento_estoque(
             banco,
-            'UPDATE catalog_items SET stock_quantity = stock_quantity - %s WHERE id = %s',
-            (it['quantity'], it['item_id']),
-        )
-        db.exe(
-            banco,
-            "INSERT INTO stock_movements (item_id, sales_order_id, user_id, movement_type, quantity) "
-            "VALUES (%s, %s, %s, 'OUT', %s)",
-            (it['item_id'], oid, u['id'], it['quantity']),
+            item_id=it['item_id'],
+            user_id=u['id'],
+            movement_type='OUT',
+            valor=Decimal(str(it['quantity'])),
+            notes=obs_venda,
+            sales_order_id=oid,
         )
 
     db.exe(banco, "UPDATE sales_orders SET stock_status = 'LAUNCHED' WHERE id = %s", (oid,))
@@ -705,17 +707,16 @@ async def cancelar_pedido(request: Request, oid: int):
             "SELECT item_id, quantity FROM sales_order_items WHERE sales_order_id = %s AND item_type = 'PRODUCT'",
             (oid,),
         )
+        obs_est = EST.observacao_estorno(ped)
         for it in itens_prod:
-            db.exe(
+            EST.registrar_movimento_estoque(
                 banco,
-                'UPDATE catalog_items SET stock_quantity = stock_quantity + %s WHERE id = %s',
-                (it['quantity'], it['item_id']),
-            )
-            db.exe(
-                banco,
-                "INSERT INTO stock_movements (item_id, sales_order_id, user_id, movement_type, quantity) "
-                "VALUES (%s, %s, %s, 'ROLLBACK', %s)",
-                (it['item_id'], oid, u['id'], it['quantity']),
+                item_id=it['item_id'],
+                user_id=u['id'],
+                movement_type='ROLLBACK',
+                valor=Decimal(str(it['quantity'])),
+                notes=obs_est,
+                sales_order_id=oid,
             )
         db.exe(banco, "UPDATE sales_orders SET stock_status = 'PENDING' WHERE id = %s", (oid,))
         estornos.append('estoque devolvido')

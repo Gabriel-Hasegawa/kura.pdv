@@ -28,6 +28,12 @@
             <span>{{ m.nome }}</span>
             {% if not m.liberado %}<span class="cadeado" title="Módulo não contratado" aria-label="Bloqueado">🔒</span>{% endif %}
           </a>
+          {% if m.chave == 'produtos_estoque' %}
+            <a class="kura-nav-item{% if atual == '/estoque' %} ativo{% endif %}{% if not m.liberado %} bloqueado{% endif %}" href="{{ '/estoque' if m.liberado else '/modulo-bloqueado/produtos_estoque' }}">
+              <span>Controle de Estoque</span>
+              {% if not m.liberado %}<span class="cadeado" title="Módulo não contratado" aria-label="Bloqueado">🔒</span>{% endif %}
+            </a>
+          {% endif %}
         {% endfor %}
       {% endif %}
     </div>

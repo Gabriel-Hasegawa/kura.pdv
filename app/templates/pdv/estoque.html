@@ -1,57 +1,87 @@
 {% extends 'base_app.html' %}
 {% block titulo %}Controle de Estoque{% endblock %}
 {% block conteudo %}
-<h1 style="margin-top:0">Controle de Estoque — Entradas, Saídas e Estornos</h1>
-
-<form method="get" action="/estoque" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;align-items:end;margin-bottom:20px">
-  <div class="campo" style="margin:0"><label for="f-codigo">Código específico</label><input id="f-codigo" name="codigo" value="{{ filtro_codigo }}"></div>
-  <div class="campo" style="margin:0"><label for="f-nome">Nome do produto</label><input id="f-nome" name="nome" value="{{ filtro_nome }}"></div>
-  <div class="campo" style="margin:0"><label for="f-data">Data</label><input id="f-data" name="data" type="date" value="{{ filtro_data }}"></div>
-  <button class="btn" type="submit">Filtrar</button>
-</form>
-
-<div class="card" style="margin-bottom:20px">
-  <h2 style="margin-top:0;font-size:1.05rem">Registrar Entrada de Estoque</h2>
-  <form method="post" action="/estoque/entrada" style="display:grid;grid-template-columns:2fr 1fr auto;gap:12px;align-items:end">
-    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
-    <div class="campo" style="margin:0">
-      <label for="item_id">Produto</label>
-      <select id="item_id" name="item_id" required>
-        {% for p in produtos %}<option value="{{ p.id }}">{{ p.code }} — {{ p.name }} (saldo: {{ p.stock_quantity }})</option>{% endfor %}
-      </select>
-    </div>
-    <div class="campo" style="margin:0"><label for="quantity">Quantidade</label><input id="quantity" name="quantity" value="1" required></div>
-    <button class="btn" type="submit">Lançar Entrada</button>
-  </form>
+<div class="page-header">
+  <div>
+    <h1 style="margin:0">Controle de Estoque (Kardex)</h1>
+    <small style="color:#64748B">Extrato imutável de entradas, saídas, balanços e estornos com saldo sincronizado.</small>
+  </div>
+  <button type="button" class="btn-destaque" onclick="abrirModalMovimentarEstoque({redirectTo:'/estoque'})">+ Lançar estoque</button>
 </div>
 
+<form method="get" action="/estoque" class="card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;align-items:end;margin-bottom:20px">
+  <div class="campo" style="margin:0">
+    <label for="f-codigo">Código do produto</label>
+    <input id="f-codigo" name="codigo" value="{{ filtro_codigo }}" placeholder="Ex.: 1 ou EAN">
+  </div>
+  <div class="campo" style="margin:0">
+    <label for="f-nome">Nome do produto</label>
+    <input id="f-nome" name="nome" value="{{ filtro_nome }}" placeholder="Buscar por nome">
+  </div>
+  <div class="campo" style="margin:0">
+    <label for="f-tipo">Tipo de movimento</label>
+    <select id="f-tipo" name="tipo">
+      <option value="">Todos</option>
+      <option value="IN"{% if filtro_tipo == 'IN' %} selected{% endif %}>Entrada</option>
+      <option value="OUT"{% if filtro_tipo == 'OUT' %} selected{% endif %}>Saída</option>
+      <option value="BALANCE"{% if filtro_tipo == 'BALANCE' %} selected{% endif %}>Balanço</option>
+      <option value="ROLLBACK"{% if filtro_tipo == 'ROLLBACK' %} selected{% endif %}>Estorno</option>
+    </select>
+  </div>
+  <div class="campo" style="margin:0">
+    <label for="f-data-inicio">Data inicial</label>
+    <input id="f-data-inicio" name="data_inicio" type="date" value="{{ filtro_data_inicio }}">
+  </div>
+  <div class="campo" style="margin:0">
+    <label for="f-data-fim">Data final</label>
+    <input id="f-data-fim" name="data_fim" type="date" value="{{ filtro_data_fim }}">
+  </div>
+  <div style="display:flex;gap:6px">
+    <button class="btn" type="submit" style="flex:1">Filtrar</button>
+    <a class="btn outline" href="/estoque" style="text-decoration:none">Limpar filtros</a>
+  </div>
+</form>
+
 <div class="card">
-  <h2 style="margin-top:0;font-size:1.05rem">Movimentações por Data</h2>
-  <table style="width:100%;border-collapse:collapse;font-size:.9rem">
+  <table style="width:100%;border-collapse:collapse;font-size:.88rem">
     <thead>
       <tr style="text-align:left;border-bottom:1px solid #E2E8F0">
-        <th style="padding:8px">Data</th>
+        <th style="padding:8px">Data / Hora</th>
+        <th style="padding:8px">Código</th>
         <th style="padding:8px">Produto</th>
         <th style="padding:8px">Tipo</th>
-        <th style="padding:8px">Quantidade</th>
-        <th style="padding:8px">Pedido</th>
+        <th style="padding:8px;text-align:right">Quantidade</th>
+        <th style="padding:8px;text-align:right">Saldo</th>
+        <th style="padding:8px">Observação / Origem</th>
         <th style="padding:8px">Usuário</th>
       </tr>
     </thead>
     <tbody>
       {% for m in movimentacoes %}
         <tr style="border-bottom:1px solid #F1F5F9">
-          <td style="padding:8px">{{ m.created_at }}</td>
-          <td style="padding:8px"><code>{{ m.item_code }}</code> — {{ m.item_name }}</td>
+          <td style="padding:8px;white-space:nowrap">{{ m.created_at }}</td>
+          <td style="padding:8px"><code>{{ m.item_code }}</code></td>
+          <td style="padding:8px"><strong>{{ m.item_name }}</strong></td>
+          <td style="padding:8px"><span class="badge {{ m.tipo_classe }}">{{ m.tipo_rotulo }}</span></td>
+          <td style="padding:8px;text-align:right;font-weight:600">{{ m.qtd_fmt }}</td>
+          <td style="padding:8px;text-align:right"><strong style="font-size:.96rem">{{ m.saldo_fmt }}</strong></td>
           <td style="padding:8px">
-            <span class="badge {{ 'badge-pago' if m.movement_type == 'IN' else ('badge-receber' if m.movement_type == 'ROLLBACK' else 'badge-atrasado') }}">{{ m.movement_type }}</span>
+            {% if m.sales_order_id and m.order_code %}
+              <a href="/pedidos?codigo={{ m.order_code }}" style="font-weight:600;color:var(--kura-secundaria);text-decoration:underline">{{ m.notes_exibicao }}</a>
+            {% else %}
+              {{ m.notes_exibicao }}
+            {% endif %}
           </td>
-          <td style="padding:8px"><strong>{{ m.quantity }}</strong></td>
-          <td style="padding:8px">{{ m.order_code or '—' }}</td>
           <td style="padding:8px">{{ m.user_name }}</td>
+        </tr>
+      {% else %}
+        <tr>
+          <td colspan="8" style="padding:20px;text-align:center;color:#64748B">Nenhuma movimentação de estoque encontrada para os filtros aplicados.</td>
         </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
+
+{% include 'partials/modal_movimentar_estoque.html' %}
 {% endblock %}

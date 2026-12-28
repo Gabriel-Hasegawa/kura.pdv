@@ -1,5 +1,6 @@
 {% extends 'base_app.html' %}
-{% block titulo %}Produtos e Serviços{% endblock %}
+{% block titulo %}Produtos e Serviços{% include 'partials/modal_movimentar_estoque.html' %}
+{% endblock %}
 {% block conteudo %}
 <div class="page-header">
   <h1>Catálogo Unificado — Produtos e Serviços</h1>
@@ -32,7 +33,7 @@
         <th style="padding:8px">Preço</th>
         <th style="padding:8px">Estoque</th>
         <th style="padding:8px">Fiscal</th>
-        <th style="padding:8px">Ações</th>
+        <th style="padding:8px;text-align:right">⋮</th>
       </tr>
     </thead>
     <tbody>
@@ -52,19 +53,37 @@
               LC116: {{ it.service_code_lc116 or '⚠ vazio' }} · ISS: {{ it.iss_rate or '⚠' }}%
             {% endif %}
           </td>
-          <td style="padding:8px;display:flex;gap:6px;flex-wrap:wrap">
-            <button
-              type="button"
-              class="btn outline"
-              style="padding:4px 10px;font-size:.8rem"
-              onclick="abrirEditarItem({id:{{ it.id }}, type:'{{ it.type }}', code:'{{ (it.code or '')|e }}', name:'{{ (it.name or '')|e }}', sale_price:'{{ it.sale_price }}', cost_price:'{{ it.cost_price or '' }}', stock_quantity:'{{ it.stock_quantity or 0 }}', ncm:'{{ (it.ncm or '')|e }}', cest:'{{ (it.cest or '')|e }}', cfop:'{{ (it.cfop or '')|e }}', origin:'{{ (it.origin or '')|e }}', service_code_lc116:'{{ (it.service_code_lc116 or '')|e }}', cnae:'{{ (it.cnae or '')|e }}', iss_rate:'{{ it.iss_rate or '' }}'})"
-            >Editar</button>
-            <button
-              type="button"
-              class="btn outline"
-              style="padding:4px 10px;font-size:.8rem;color:#DC2626;border-color:#FECACA"
-              onclick="abrirExclusao2FA({tabela:'catalog_items', id:{{ it.id }}, rotulo:'item {{ it.name|e }}', redirect:'/itens'})"
-            >Excluir</button>
+          <td style="padding:8px;text-align:right;white-space:nowrap">
+            <details style="display:inline-block;position:relative">
+              <summary class="btn outline" style="padding:4px 10px;list-style:none;cursor:pointer" aria-label="Ações do item">⋮</summary>
+              <div class="card" style="position:absolute;right:0;z-index:20;min-width:190px;padding:8px;text-align:left;display:flex;flex-direction:column;gap:4px">
+                {% if it.type == 'PRODUCT' %}
+                  <button
+                    type="button"
+                    class="btn outline"
+                    style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem"
+                    onclick="this.closest('details').open=false; abrirModalMovimentarEstoque({id:{{ it.id }}, code:'{{ (it.code or '')|e }}', name:'{{ (it.name or '')|e }}', saldo:{{ it.stock_quantity or 0 }}, redirectTo:'/itens'})"
+                  >Movimentar estoque</button>
+                  <a
+                    class="btn outline"
+                    style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem;text-decoration:none"
+                    href="/estoque?item={{ it.code|urlencode }}"
+                  >Controle de estoque</a>
+                {% endif %}
+                <button
+                  type="button"
+                  class="btn outline"
+                  style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem"
+                  onclick="this.closest('details').open=false; abrirEditarItem({id:{{ it.id }}, type:'{{ it.type }}', code:'{{ (it.code or '')|e }}', name:'{{ (it.name or '')|e }}', sale_price:'{{ it.sale_price }}', cost_price:'{{ it.cost_price or '' }}', stock_quantity:'{{ it.stock_quantity or 0 }}', ncm:'{{ (it.ncm or '')|e }}', cest:'{{ (it.cest or '')|e }}', cfop:'{{ (it.cfop or '')|e }}', origin:'{{ (it.origin or '')|e }}', service_code_lc116:'{{ (it.service_code_lc116 or '')|e }}', cnae:'{{ (it.cnae or '')|e }}', iss_rate:'{{ it.iss_rate or '' }}'})"
+                >Editar</button>
+                <button
+                  type="button"
+                  class="btn outline"
+                  style="width:100%;justify-content:flex-start;padding:6px 10px;font-size:.84rem;color:#DC2626;border-color:#FECACA"
+                  onclick="this.closest('details').open=false; abrirExclusao2FA({tabela:'catalog_items', id:{{ it.id }}, rotulo:'item {{ it.name|e }}', redirect:'/itens'})"
+                >Excluir</button>
+              </div>
+            </details>
           </td>
         </tr>
       {% endfor %}
@@ -177,4 +196,5 @@
   };
 })();
 </script>
+{% include 'partials/modal_movimentar_estoque.html' %}
 {% endblock %}

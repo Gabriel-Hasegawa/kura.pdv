@@ -1,0 +1,253 @@
+<!-- Modal Rápido: Lançar Estoque (Kardex — Entrada, Saída ou Balanço) -->
+<dialog id="modal-movimentar-estoque" class="kura-modal" style="max-width:540px">
+  <form method="post" action="/estoque/movimentar" id="form-movimentar-estoque">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <input type="hidden" name="redirect_to" id="mov-redirect" value="/estoque">
+    <input type="hidden" name="item_id" id="mov-item-id" value="">
+
+    <div class="modal-head">
+      <h2 style="margin:0;font-size:1.12rem">Lançar Estoque</h2>
+      <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-movimentar-estoque')">✕</button>
+    </div>
+
+    <div class="modal-body">
+      <!-- Modo busca (quando aberto pelo botão na página /estoque) -->
+      <div id="mov-seletor-box" style="display:none;margin-bottom:14px">
+        <div class="campo" style="margin-bottom:8px">
+          <label for="mov-busca-prod">Buscar produto (código, GTIN ou nome) *</label>
+          <input id="mov-busca-prod" type="text" placeholder="Digite para filtrar produtos..." autocomplete="off">
+        </div>
+        <div class="campo" style="margin-bottom:0">
+          <label for="mov-select-prod">Selecione o produto *</label>
+          <select id="mov-select-prod">
+            <option value="">Selecione um produto...</option>
+            {% if produtos is defined %}
+              {% for p in produtos %}
+                <option value="{{ p.id }}" data-code="{{ p.code|e }}" data-name="{{ p.name|e }}" data-saldo="{{ p.stock_quantity }}">
+                  {{ p.code }} — {{ p.name }} (saldo: {{ p.stock_quantity }})
+                </option>
+              {% endfor %}
+            {% endif %}
+          </select>
+        </div>
+      </div>
+
+      <!-- Resumo do produto selecionado -->
+      <div id="mov-resumo-prod" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px 14px;margin-bottom:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div>
+            <div style="font-weight:700;font-size:.98rem" id="mov-prod-nome">—</div>
+            <small style="color:#64748B">Código: <code id="mov-prod-codigo">—</code></small>
+          </div>
+          <div style="text-align:right">
+            <small style="color:#64748B;display:block">Saldo Atual</small>
+            <strong style="font-size:1.2rem;color:var(--kura-primaria)" id="mov-prod-saldo">0</strong>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="campo">
+          <label for="mov-tipo">Tipo de movimentação *</label>
+          <select id="mov-tipo" name="movement_type" required>
+            <option value="IN">Entrada (adicionar)</option>
+            <option value="OUT">Saída (remover)</option>
+            <option value="BALANCE">Balanço (saldo físico contado)</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="mov-qtd" id="mov-qtd-label">Quantidade a adicionar *</label>
+          <input id="mov-qtd" name="quantity" required inputmode="decimal" placeholder="Ex.: 5">
+        </div>
+      </div>
+
+      <!-- Prévia dinâmica do saldo -->
+      <div id="mov-previa" style="padding:10px 12px;border-radius:8px;font-size:.88rem;font-weight:600;margin-bottom:14px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1E40AF">
+        Informe a quantidade para ver a prévia do novo saldo.
+      </div>
+
+      <div class="campo" style="margin-bottom:0">
+        <label for="mov-notes">Observação / Motivo *</label>
+        <textarea id="mov-notes" name="notes" rows="2" required placeholder="Ex.: Compra fornecedor NF 123, avaria no transporte, inventário mensal..."></textarea>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button type="button" class="btn outline" onclick="fecharModal('modal-movimentar-estoque')">Cancelar</button>
+      <button type="submit" class="btn-destaque" id="mov-btn-salvar">Salvar Movimentação</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(function(){
+  let saldoAtual = 0;
+  const selBox = document.getElementById('mov-seletor-box');
+  const buscaInp = document.getElementById('mov-busca-prod');
+  const selProd = document.getElementById('mov-select-prod');
+  const itemIdInp = document.getElementById('mov-item-id');
+  const redirInp = document.getElementById('mov-redirect');
+  const nomeEl = document.getElementById('mov-prod-nome');
+  const codEl = document.getElementById('mov-prod-codigo');
+  const saldoEl = document.getElementById('mov-prod-saldo');
+  const tipoSel = document.getElementById('mov-tipo');
+  const qtdLbl = document.getElementById('mov-qtd-label');
+  const qtdInp = document.getElementById('mov-qtd');
+  const previaEl = document.getElementById('mov-previa');
+  const notesInp = document.getElementById('mov-notes');
+  const btnSalvar = document.getElementById('mov-btn-salvar');
+
+  function fmt(n){
+    if (!Number.isFinite(n)) return '0';
+    return Number(n.toFixed(3)).toString().replace('.', ',');
+  }
+
+  function parseNum(v){
+    const s = String(v || '').trim().replace(/\s+/g, '').replace(',', '.');
+    if (s === '') return NaN;
+    return Number(s);
+  }
+
+  function atualizarPrevia(){
+    const tipo = tipoSel.value;
+    const val = parseNum(qtdInp.value);
+    btnSalvar.disabled = false;
+
+    if (tipo === 'IN') {
+      qtdLbl.textContent = 'Quantidade a adicionar *';
+      qtdInp.placeholder = 'Ex.: 5';
+    } else if (tipo === 'OUT') {
+      qtdLbl.textContent = 'Quantidade a remover *';
+      qtdInp.placeholder = 'Ex.: 2';
+    } else {
+      qtdLbl.textContent = 'Saldo físico real contado na prateleira *';
+      qtdInp.placeholder = 'Ex.: 10';
+    }
+
+    if (!itemIdInp.value) {
+      previaEl.style.background = '#F8FAFC';
+      previaEl.style.borderColor = '#CBD5E1';
+      previaEl.style.color = '#475569';
+      previaEl.textContent = 'Selecione um produto acima para calcular a prévia do saldo.';
+      return;
+    }
+
+    if (Number.isNaN(val)) {
+      previaEl.style.background = '#EFF6FF';
+      previaEl.style.borderColor = '#BFDBFE';
+      previaEl.style.color = '#1E40AF';
+      previaEl.textContent = `Saldo atual: ${fmt(saldoAtual)} → Informe o valor para calcular o novo saldo.`;
+      return;
+    }
+
+    if (tipo === 'IN') {
+      if (val <= 0) {
+        previaEl.style.background = '#FEF2F2';
+        previaEl.style.borderColor = '#FECACA';
+        previaEl.style.color = '#991B1B';
+        previaEl.textContent = 'A quantidade de entrada deve ser maior que zero.';
+        btnSalvar.disabled = true;
+        return;
+      }
+      const novo = saldoAtual + val;
+      previaEl.style.background = '#F0FDF4';
+      previaEl.style.borderColor = '#86EFAC';
+      previaEl.style.color = '#166534';
+      previaEl.textContent = `Saldo atual: ${fmt(saldoAtual)} → Novo saldo: ${fmt(novo)} (+${fmt(val)})`;
+    } else if (tipo === 'OUT') {
+      if (val <= 0) {
+        previaEl.style.background = '#FEF2F2';
+        previaEl.style.borderColor = '#FECACA';
+        previaEl.style.color = '#991B1B';
+        previaEl.textContent = 'A quantidade de saída deve ser maior que zero.';
+        btnSalvar.disabled = true;
+        return;
+      }
+      const novo = saldoAtual - val;
+      if (novo < 0) {
+        previaEl.style.background = '#FEF2F2';
+        previaEl.style.borderColor = '#EF4444';
+        previaEl.style.color = '#991B1B';
+        previaEl.textContent = `Saldo insuficiente! Saldo atual: ${fmt(saldoAtual)} → ficaria ${fmt(novo)}.`;
+        btnSalvar.disabled = true;
+        return;
+      }
+      previaEl.style.background = '#FFFBEB';
+      previaEl.style.borderColor = '#FDE68A';
+      previaEl.style.color = '#92400E';
+      previaEl.textContent = `Saldo atual: ${fmt(saldoAtual)} → Novo saldo: ${fmt(novo)} (-${fmt(val)})`;
+    } else {
+      if (val < 0) {
+        previaEl.style.background = '#FEF2F2';
+        previaEl.style.borderColor = '#EF4444';
+        previaEl.style.color = '#991B1B';
+        previaEl.textContent = 'O saldo físico contado no balanço não pode ser negativo.';
+        btnSalvar.disabled = true;
+        return;
+      }
+      const diff = val - saldoAtual;
+      const sinal = diff > 0 ? '+' : '';
+      previaEl.style.background = '#EEF2FF';
+      previaEl.style.borderColor = '#C7D2FE';
+      previaEl.style.color = '#3730A3';
+      previaEl.textContent = `Saldo atual: ${fmt(saldoAtual)} → Novo saldo: ${fmt(val)} (Ajuste automático: ${sinal}${fmt(diff)})`;
+    }
+  }
+
+  function definirProduto({ id, code, name, saldo }){
+    itemIdInp.value = id ? String(id) : '';
+    saldoAtual = Number(saldo || 0);
+    nomeEl.textContent = name || '—';
+    codEl.textContent = code || '—';
+    saldoEl.textContent = fmt(saldoAtual);
+    atualizarPrevia();
+  }
+
+  if (buscaInp && selProd) {
+    buscaInp.addEventListener('input', function(){
+      const termo = buscaInp.value.trim().toLowerCase();
+      Array.from(selProd.options).forEach((opt, idx) => {
+        if (idx === 0) return;
+        opt.hidden = termo && !opt.textContent.toLowerCase().includes(termo);
+      });
+    });
+    selProd.addEventListener('change', function(){
+      const opt = selProd.options[selProd.selectedIndex];
+      if (!opt || !opt.value) {
+        definirProduto({ id: '', code: '', name: '', saldo: 0 });
+        return;
+      }
+      definirProduto({
+        id: opt.value,
+        code: opt.dataset.code,
+        name: opt.dataset.name,
+        saldo: opt.dataset.saldo,
+      });
+    });
+  }
+
+  tipoSel.addEventListener('change', atualizarPrevia);
+  qtdInp.addEventListener('input', atualizarPrevia);
+
+  window.abrirModalMovimentarEstoque = function(opts){
+    const o = opts || {};
+    redirInp.value = o.redirectTo || '/estoque';
+    tipoSel.value = o.tipo || 'IN';
+    qtdInp.value = '';
+    notesInp.value = '';
+    if (o.id) {
+      selBox.style.display = 'none';
+      definirProduto({ id: o.id, code: o.code, name: o.name, saldo: o.saldo });
+    } else {
+      selBox.style.display = 'block';
+      if (buscaInp) buscaInp.value = '';
+      if (selProd) {
+        selProd.value = '';
+        Array.from(selProd.options).forEach(opt => { opt.hidden = false; });
+      }
+      definirProduto({ id: '', code: '', name: 'Selecione um produto acima', saldo: 0 });
+    }
+    abrirModal('modal-movimentar-estoque');
+  };
+})();
+</script>

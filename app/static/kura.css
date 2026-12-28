@@ -94,6 +94,7 @@ button:disabled,.bling-del:disabled,.bling-add-btn:disabled{
 .badge-receber{background:#FEF9C3;color:#854D0E}
 .badge-atrasado{background:#DC2626;color:#FFFFFF}
 .badge-parcial{background:#FECACA;color:#991B1B}
+.badge-balanco{background:#E0E7FF;color:#3730A3}
 
 /* Cabeçalho de página com botão de ação em destaque */
 .page-header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px}
