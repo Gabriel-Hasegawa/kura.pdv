@@ -181,10 +181,8 @@ async def criar_item(request: Request):
     cost_raw = f.get('cost_price', '').strip()
     cost_price = _dec(cost_raw) if cost_raw else None
 
-    # Serviço não possui movimentação de estoque físico
-    stock_quantity = _dec(f.get('stock_quantity', '0')) if item_type == 'PRODUCT' else Decimal('0')
-    if stock_quantity < 0:
-        return W.ir('/itens', 'A quantidade em estoque não pode ser negativa.', request)
+    # Saldo inicial sempre 0 — movimentações ocorrem exclusivamente pelo Controle de Estoque (Kardex)
+    stock_quantity = Decimal('0')
 
     code_informado = f.get('code', '').strip()[:50]
     if code_informado and SEQ.codigo_em_uso(inst['banco'], 'catalog_items', code_informado):
@@ -283,7 +281,6 @@ async def editar_item(request: Request, iid: int):
         return W.ir('/itens', 'O preço de venda não pode ser negativo.', request)
     cost_raw = f.get('cost_price', '').strip()
     cost_price = _dec(cost_raw) if cost_raw else None
-    stock_quantity = _dec(f.get('stock_quantity', '0')) if item_type == 'PRODUCT' else Decimal('0')
     code = (f.get('code', '').strip() or atual['code'])[:50]
     if SEQ.codigo_em_uso(inst['banco'], 'catalog_items', code, ignorar_id=iid):
         return W.ir('/itens', f'O código "{code}" já pertence a outro item do catálogo.', request)
@@ -304,11 +301,11 @@ async def editar_item(request: Request, iid: int):
         db.exe(
             inst['banco'],
             'UPDATE catalog_items SET code = %s, gtin = %s, type = %s, name = %s, sale_price = %s, '
-            'cost_price = %s, stock_quantity = %s, ncm = %s, cest = %s, cfop = %s, origin = %s, '
+            'cost_price = %s, ncm = %s, cest = %s, cfop = %s, origin = %s, '
             'service_code_lc116 = %s, cnae = %s, iss_rate = %s '
             'WHERE id = %s AND deleted_at IS NULL',
             (
-                code, gtin or None, item_type, name[:180], sale_price, cost_price, stock_quantity,
+                code, gtin or None, item_type, name[:180], sale_price, cost_price,
                 ncm or None, cest or None, cfop or None, origin or None,
                 lc116 or None, cnae or None, iss_rate, iid,
             ),

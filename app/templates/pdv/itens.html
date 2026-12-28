@@ -131,7 +131,6 @@
       </div>
 
       <div id="campos-produto" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:8px;padding-top:12px;border-top:1px solid #E2E8F0">
-        <div class="campo"><label for="stock_quantity">Qtd. em estoque (opcional)</label><input id="stock_quantity" name="stock_quantity" value="0"></div>
         <div class="campo"><label for="ncm">NCM (NF-e — opcional)</label><input id="ncm" name="ncm" maxlength="10"></div>
         <div class="campo"><label for="cest">CEST (NF-e — opcional)</label><input id="cest" name="cest" maxlength="10"></div>
         <div class="campo"><label for="cfop">CFOP (opcional)</label><input id="cfop" name="cfop" maxlength="10"></div>
@@ -183,7 +182,6 @@
     document.getElementById('name').value = it.name || '';
     document.getElementById('sale_price').value = String(it.sale_price || '0').replace('.', ',');
     document.getElementById('cost_price').value = it.cost_price ? String(it.cost_price).replace('.', ',') : '';
-    document.getElementById('stock_quantity').value = it.stock_quantity || '0';
     document.getElementById('ncm').value = it.ncm || '';
     document.getElementById('cest').value = it.cest || '';
     document.getElementById('cfop').value = it.cfop || '';

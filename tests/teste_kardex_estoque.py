@@ -211,11 +211,13 @@ def test_kardex_entrada_saida_balanco_bloqueio_servico_e_observacao_obrigatoria(
     assert 'Balanço' in r_est.text
 
     # Tela /itens mostra "Movimentar estoque" e "Controle de estoque" apenas para Produto (1 vez, não para Serviço)
+    # e não possui mais campo manual de stock_quantity no modal de cadastro/edição
     r_itens = client.get('/itens')
     assert r_itens.status_code == 200
     assert r_itens.text.count('Movimentar estoque') == 1
     assert '/estoque?item=1' in r_itens.text
     assert '/estoque?item=2' not in r_itens.text
+    assert 'id="stock_quantity"' not in r_itens.text
 
 
 def test_kardex_trava_modulo_403_e_migration_imutavel(monkeypatch):

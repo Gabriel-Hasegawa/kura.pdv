@@ -241,7 +241,8 @@ def test_catalogo_produto_servico_alertas_fiscais_e_trava_modulo(env4, monkeypat
     assert r_p1.status_code == 200
     assert 'Alerta fiscal' in r_p1.text
     assert 'NCM e CEST' in r_p1.text
-    assert fake.catalog_items[0]['stock_quantity'] == Decimal('15')
+    # Saldo inicial sempre 0 — movimentações ocorrem exclusivamente pelo Controle de Estoque (Kardex)
+    assert fake.catalog_items[0]['stock_quantity'] == Decimal('0')
 
     # 2. Serviço -> força stock_quantity=0 e emite alerta fiscal de NFS-e se campos vazios
     r_s1 = client.post(
