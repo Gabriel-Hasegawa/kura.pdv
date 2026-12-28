@@ -26,7 +26,8 @@ def _fake_request(path: str, qs: str = '') -> Request:
 
 def test_montar_paginacao_limita_30_linhas_e_preserva_filtros():
     assert W.POR_PAGINA == 30
-    req = _fake_request('/itens', 'nome=caneta&tipo=PRODUCT')
+    # Simula path já reescrito pelo RoteadorPorDominio (/_pdv/itens) -> deve gerar URL pública /itens?...
+    req = _fake_request('/_pdv/itens', 'nome=caneta&tipo=PRODUCT')
 
     # 31 registros retornados pelo LIMIT 31 -> exibe exatamente 30 e habilita Próxima -> página 2
     rows_p1 = [{'id': i} for i in range(1, 32)]
@@ -35,8 +36,16 @@ def test_montar_paginacao_limita_30_linhas_e_preserva_filtros():
     assert pag1['pagina'] == 1
     assert pag1['tem_anterior'] is False
     assert pag1['tem_proxima'] is True
+    assert pag1['url_proxima'].startswith('/itens?')
+    assert '/_pdv' not in pag1['url_proxima']
     assert 'nome=caneta' in pag1['url_proxima']
     assert 'pagina=2' in pag1['url_proxima']
+
+    # Também remove prefixos /_admin e /_k
+    _, pag_adm = W.montar_paginacao(_fake_request('/_admin/usuarios'), rows_p1, pagina=1)
+    assert pag_adm['url_proxima'] == '/usuarios?pagina=2'
+    _, pag_k = W.montar_paginacao(_fake_request('/_k/'), rows_p1, pagina=1)
+    assert pag_k['url_proxima'] == '/?pagina=2'
 
     # Página 2 com 10 registros restantes -> tem_anterior=True, tem_proxima=False
     rows_p2 = [{'id': i} for i in range(31, 41)]

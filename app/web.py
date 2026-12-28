@@ -97,6 +97,13 @@ def montar_paginacao(
     itens = rows[:por_pagina]
     qs_base = [(k, v) for k, v in request.query_params.multi_items() if k != param]
     caminho = request.url.path
+    for pref in ('/_pdv', '/_admin', '/_k'):
+        if caminho == pref:
+            caminho = '/'
+            break
+        if caminho.startswith(pref + '/'):
+            caminho = caminho[len(pref):]
+            break
 
     def _url(num: int) -> str:
         pares = qs_base + [(param, str(num))]
