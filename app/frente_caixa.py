@@ -192,6 +192,18 @@ async def finalizar_balcao_ajax(request: Request):
     payment_type = next(iter(formas)) if len(formas) == 1 else 'MIXED'
     code = SEQ.proximo_codigo(banco, 'sales_orders')
     stock_status = 'LAUNCHED' if itens_prod else 'NOT_APPLICABLE'
+    parcelas_json_db = [
+        {
+            'installment_number': int(p['installment_number']),
+            'total_installments': int(p['total_installments']),
+            'due_date': p['due_date'].isoformat() if hasattr(p['due_date'], 'isoformat') else str(p['due_date']),
+            'amount': str(p['amount']),
+            'payment_method': str(p['payment_method']),
+            'notes': str(p.get('notes') or ''),
+            'is_locked_manual': bool(p.get('is_locked_manual', False)),
+        }
+        for p in parcelas_validas
+    ]
 
     ped = db.exe(
         banco,
@@ -208,7 +220,7 @@ async def finalizar_balcao_ajax(request: Request):
             'Venda realizada na Frente de Caixa (FC).',
             '',
             payment_type,
-            Jsonb(parcelas_validas),
+            Jsonb(parcelas_json_db),
             totais.descontos,
             totais.outras_despesas,
             totais.total_itens,

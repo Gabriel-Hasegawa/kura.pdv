@@ -2,6 +2,19 @@
 {% block titulo %}Frente de Caixa{% endblock %}
 {% block conteudo %}
 <style>
+  /* Navbar retrátil exclusiva da página Frente de Caixa (funciona em left, right e top) */
+  .kura-nav{transition:width .22s ease, max-height .22s ease, padding .22s ease, opacity .18s ease}
+  .kura-shell.fc-nav-recolhida.nav-left .kura-nav,
+  .kura-shell.fc-nav-recolhida.nav-right .kura-nav{
+    width:0 !important;padding-left:0 !important;padding-right:0 !important;
+    overflow:hidden !important;opacity:0;pointer-events:none;
+  }
+  .kura-shell.fc-nav-recolhida.nav-top .kura-nav{
+    max-height:0 !important;padding-top:0 !important;padding-bottom:0 !important;
+    overflow:hidden !important;opacity:0;pointer-events:none;
+  }
+  .kura-shell.fc-nav-recolhida .kura-main{max-width:100% !important}
+
   .fc-grid{display:grid;grid-template-columns:1.05fr 1.25fr;gap:18px;align-items:stretch;min-height:calc(100vh - 140px)}
   @media (max-width:980px){.fc-grid{grid-template-columns:1fr}}
   .fc-tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:16px}
@@ -24,9 +37,14 @@
 </style>
 
 <div class="page-header" style="margin-bottom:14px">
-  <div>
-    <h1 style="margin:0;font-size:1.35rem">Frente de Caixa (FC)</h1>
-    <small style="color:#64748B">Venda rápida com baixa automática de Estoque, Contas e finalização em Pedidos de Venda.</small>
+  <div style="display:flex;align-items:center;gap:12px">
+    <button type="button" id="fc-btn-toggle-nav" class="btn outline" onclick="fcAlternarNavbar()" title="Recolher ou expandir o menu" style="padding:8px 12px;font-size:.86rem;white-space:nowrap">
+      ☰ Menu
+    </button>
+    <div>
+      <h1 style="margin:0;font-size:1.35rem">Frente de Caixa (FC)</h1>
+      <small style="color:#64748B">Venda rápida com baixa automática de Estoque, Contas e finalização em Pedidos de Venda.</small>
+    </div>
   </div>
   <div id="fc-status-resumo" style="font-size:.84rem;color:#475569">
     Cliente: <strong id="fc-hdr-cliente">{{ consumidor_final.name if consumidor_final else 'Consumidor Final' }}</strong>
@@ -734,6 +752,29 @@
       btn.textContent = txtOrig;
     }
   };
+
+  // Navbar retrátil exclusiva da Frente de Caixa (compatível com left, right e top)
+  const shellEl = document.querySelector('.kura-shell');
+  const btnNavEl = document.getElementById('fc-btn-toggle-nav');
+  function aplicarEstadoNav(recolhida){
+    if (!shellEl) return;
+    shellEl.classList.toggle('fc-nav-recolhida', !!recolhida);
+    if (btnNavEl){
+      btnNavEl.textContent = recolhida ? '☰ Mostrar menu' : '✕ Recolher menu';
+    }
+    try { localStorage.setItem('kura_fc_nav_recolhida', recolhida ? '1' : '0'); } catch (_e) {}
+  }
+  window.fcAlternarNavbar = function(){
+    if (!shellEl) return;
+    aplicarEstadoNav(!shellEl.classList.contains('fc-nav-recolhida'));
+  };
+  try {
+    const salvo = localStorage.getItem('kura_fc_nav_recolhida');
+    // Padrão inicial na Frente de Caixa: recolhida para maximizar a área de vendas
+    aplicarEstadoNav(salvo === null ? true : salvo === '1');
+  } catch (_e) {
+    aplicarEstadoNav(true);
+  }
 
   // Inicializa com Consumidor Final + 1 parcela À vista
   renderCliente();

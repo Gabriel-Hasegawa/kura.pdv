@@ -115,6 +115,8 @@ class FakeDBFC:
             self.customers.append(novo)
             return dict(novo)
         if s.startswith('INSERT INTO sales_orders'):
+            # Valida que Jsonb(planned_payments) é 100% serializável em JSON (sem datetime.date/Decimal cru)
+            json.dumps(params[7].obj if hasattr(params[7], 'obj') else params[7])
             oid = len(self.orders) + 1
             ped = {
                 'id': oid,
