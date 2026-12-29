@@ -1,8 +1,127 @@
 {% extends 'base_app.html' %}
 {% block titulo %}Início{% endblock %}
 {% block conteudo %}
-<div class="card">
-  <h1 style="margin-top:0">Bem-vindo ao {{ tema.empresa_nome }}</h1>
-  <p style="color:#475569">Ambiente operacional (<code>pdv</code>). Selecione um módulo na barra de navegação.</p>
+<style>
+  .home-atalhos{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+    gap:14px;
+    margin-bottom:22px;
+  }
+  .home-atalho-btn{
+    display:flex;align-items:center;gap:14px;
+    padding:18px 20px;border-radius:12px;
+    background:var(--kura-primaria,#0F2C59);
+    color:var(--kura-texto-primaria,#FFFFFF);
+    text-decoration:none;font-weight:700;font-size:1rem;
+    box-shadow:0 3px 10px rgba(15,23,42,.10);
+    transition:transform .14s ease, background .15s ease;
+  }
+  .home-atalho-btn:hover{
+    background:var(--kura-secundaria,#2563EB);
+    color:var(--kura-texto-secundaria,#FFFFFF);
+    transform:translateY(-2px);
+    text-decoration:none;
+  }
+  .home-atalho-icone{
+    font-size:1.55rem;line-height:1;
+    width:44px;height:44px;border-radius:10px;
+    display:inline-flex;align-items:center;justify-content:center;
+    background:rgba(255,255,255,.16);flex-shrink:0;
+  }
+  .home-stats-grid{
+    display:grid;
+    grid-template-columns:1fr 1.45fr;
+    gap:18px;
+    align-items:start;
+  }
+  @media (max-width:900px){.home-stats-grid{grid-template-columns:1fr}}
+  .tier-row{
+    display:flex;flex-direction:column;gap:6px;
+    padding:10px 12px;border:1px solid #E2E8F0;border-radius:10px;background:#F8FAFC;
+  }
+  .tier-rank{
+    width:28px;height:28px;border-radius:999px;
+    display:inline-flex;align-items:center;justify-content:center;
+    font-weight:800;font-size:.82rem;flex-shrink:0;
+    background:var(--kura-primaria,#0F2C59);color:var(--kura-texto-primaria,#FFFFFF);
+  }
+  .tier-bar-bg{height:6px;border-radius:999px;background:#E2E8F0;overflow:hidden}
+  .tier-bar-fill{height:100%;border-radius:999px;background:var(--kura-secundaria,#2563EB)}
+</style>
+
+<!-- 4 Botões de Acessibilidade (Acesso Rápido — configurados no painel kura) -->
+{% if atalhos_home %}
+  <section aria-label="Acesso rápido">
+    <div class="home-atalhos">
+      {% for at in atalhos_home %}
+        <a class="home-atalho-btn" href="{{ at.rota }}">
+          <span class="home-atalho-icone" aria-hidden="true">{{ at.icone }}</span>
+          <span>{{ at.rotulo }}</span>
+        </a>
+      {% endfor %}
+    </div>
+  </section>
+{% endif %}
+
+<div class="home-stats-grid">
+  <!-- Box: Média de Valor das Vendas do Mês + vínculo com Contas -->
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h2 style="margin:0;font-size:1.05rem">Média de Valor das Vendas (Mês)</h2>
+      {% if 'contas' in modulos_ativos or user.role == 'DEVELOPER' %}
+        <a href="/contas" style="font-size:.82rem;font-weight:600">Ver Contas →</a>
+      {% endif %}
+    </div>
+
+    <div style="font-size:2.2rem;font-weight:800;color:var(--kura-primaria);margin:10px 0 4px">
+      {{ stats.media_vendas|moeda }}
+    </div>
+    <div style="font-size:.9rem;color:#475569;margin-bottom:16px">
+      {{ stats.qtd_vendas }} {% if stats.qtd_vendas == 1 %}venda realizada no mês{% else %}vendas realizadas no mês{% endif %}
+    </div>
+
+    <div style="border-top:1px solid #E2E8F0;padding-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:.86rem">
+      <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:10px">
+        <div style="color:#64748B;font-size:.78rem">Total vendido no mês</div>
+        <strong style="font-size:1rem">{{ stats.soma_vendas|moeda }}</strong>
+      </div>
+      <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:10px">
+        <div style="color:#166534;font-size:.78rem">Recebido em Contas (mês)</div>
+        <strong style="font-size:1rem;color:#166534">{{ stats.contas_recebidas|moeda }}</strong>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tier-list: Top 5 Produtos Mais Vendidos do Mês -->
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <h2 style="margin:0;font-size:1.05rem">Produtos Mais Vendidos (Mês) — Top 5</h2>
+      <small style="color:#64748B">Maior → menor quantidade</small>
+    </div>
+
+    {% if stats.top_produtos %}
+      <div style="display:flex;flex-direction:column;gap:10px">
+        {% for p in stats.top_produtos %}
+          <div class="tier-row">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                <span class="tier-rank">{{ p.posicao }}º</span>
+                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                  <code>{{ p.code }}</code> — <strong>{{ p.name }}</strong>
+                </span>
+              </div>
+              <strong style="white-space:nowrap;color:var(--kura-primaria)">{{ p.qtd_fmt }} un.</strong>
+            </div>
+            <div class="tier-bar-bg">
+              <div class="tier-bar-fill" style="width:{{ p.pct }}%"></div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p style="color:#64748B;margin:0;font-size:.9rem">Nenhuma venda de produto registrada neste mês ainda.</p>
+    {% endif %}
+  </div>
 </div>
 {% endblock %}

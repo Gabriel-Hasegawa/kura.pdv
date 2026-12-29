@@ -119,6 +119,25 @@
       </div>
     {% endif %}
 
+    {% if atalhos_home_opcoes is defined %}
+      <div class="card" style="margin-bottom:20px">
+        <h2 style="margin-top:0;font-size:1.05rem">Botões de Acessibilidade na Página Inicial (até 4 botões)</h2>
+        <form method="post" action="/instancias/{{ inst.id }}/atalhos-home">
+          <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:8px;margin-bottom:12px">
+            {% for chave, rotulo, rota, mod_req, icone in atalhos_home_opcoes %}
+              {% set mod_ok = (mod_req in ('clientes', 'pedidos_venda')) or (mod_req in modulos_selecionados) %}
+              <label style="display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid #E2E8F0;border-radius:8px;cursor:pointer;{% if not mod_ok %}opacity:.45{% endif %}">
+                <input type="checkbox" name="home_atalhos" value="{{ chave }}"{% if chave in atalhos_atuais %} checked{% endif %}{% if not mod_ok %} disabled{% endif %}>
+                <span>{{ icone }} <strong>{{ rotulo }}</strong></span>
+              </label>
+            {% endfor %}
+          </div>
+          <button class="btn outline" type="submit" style="font-size:.86rem">Salvar 4 botões da Página Inicial</button>
+        </form>
+      </div>
+    {% endif %}
+
     <details class="card">
       <summary style="cursor:pointer;font-weight:700">Ver <code>.env</code> completo e Vhost Nginx de referência</summary>
       <h3 style="font-size:.95rem">Arquivo <code>.env</code></h3>

@@ -49,7 +49,7 @@ def test_dockerfile_e_compose_no_usam_target_cliente_sem_arquivos_kura():
         '/srv/app/console_kura.py',
         '/srv/app/ativacao.py',
         '/srv/app/templates/console',
-        '/srv/app/migrations/001_plataforma.sql',
+        '/srv/app/migrations/*plataforma*.sql',
     ):
         assert proibido in df
 

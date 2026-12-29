@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from . import acesso as AC, ativacao as AT, config, convites as CV, db, licenca as LIC, provision, tema as T, web as W
-from .catalogo import MODULOS, MODULOS_CHECKLIST
+from .catalogo import ATALHOS_HOME, ATALHOS_HOME_PADRAO, MODULOS, MODULOS_CHECKLIST, resolver_atalhos_home
 
 r = APIRouter(prefix='/_k')
 SLUG_RE = re.compile(r'^[a-z0-9][a-z0-9-]{1,40}$')
@@ -199,6 +199,8 @@ def nova_instancia_get(request: Request):
             'request': request,
             'gestor': g,
             'modulos_checklist': MODULOS_CHECKLIST,
+            'atalhos_home_opcoes': ATALHOS_HOME,
+            'atalhos_home_padrao': list(ATALHOS_HOME_PADRAO),
             'fontes': T.FONTES_DISPONIVEIS,
             'google_fonts_preview': T.google_fonts_preview_url(),
             'navbar_posicoes': T.NAVBAR_POSICOES,
@@ -231,6 +233,10 @@ async def nova_instancia_post(request: Request):
     sa_email = str(form_raw.get('sa_email') or '').strip().lower()
 
     modulos_selecionados = [m for m in form_raw.getlist('modulos') if m in config.MODULOS_OPCIONAIS]
+    mods_totais_set = set(config.MODULOS_BASICOS) | set(modulos_selecionados)
+    atalhos_raw = form_raw.getlist('home_atalhos')
+    atalhos_validos = [a['chave'] for a in resolver_atalhos_home(atalhos_raw, mods_totais_set)]
+    home_atalhos_csv = ','.join(atalhos_validos)
 
     erro = ''
     if not nome or not SLUG_RE.fullmatch(slug):
@@ -271,6 +277,8 @@ async def nova_instancia_post(request: Request):
                 'request': request,
                 'gestor': g,
                 'modulos_checklist': MODULOS_CHECKLIST,
+                'atalhos_home_opcoes': ATALHOS_HOME,
+                'atalhos_home_padrao': atalhos_validos or list(ATALHOS_HOME_PADRAO),
                 'fontes': T.FONTES_DISPONIVEIS,
                 'google_fonts_preview': T.google_fonts_preview_url(),
                 'navbar_posicoes': T.NAVBAR_POSICOES,
@@ -301,14 +309,14 @@ async def nova_instancia_post(request: Request):
         db.PLATAFORMA,
         'INSERT INTO instancias '
         '(slug, nome, dominio_base, dominio_pdv, dominio_admin, banco, max_users, '
-        ' logo_url, cor_primaria, cor_secundaria, fonte, navbar_posicao) '
-        'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) '
+        ' logo_url, cor_primaria, cor_secundaria, fonte, navbar_posicao, home_atalhos) '
+        'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) '
         'RETURNING id, slug, nome, dominio_base, dominio_pdv, dominio_admin, banco, max_users, '
-        'logo_url, cor_primaria, cor_secundaria, fonte, navbar_posicao',
+        'logo_url, cor_primaria, cor_secundaria, fonte, navbar_posicao, home_atalhos',
         (
             slug, nome, dominio_base, dominio_pdv, dominio_admin, banco_inst, max_users,
             tema_val.logo_url, tema_val.cor_primaria, tema_val.cor_secundaria,
-            tema_val.fonte_nome, tema_val.navbar_posicao,
+            tema_val.fonte_nome, tema_val.navbar_posicao, home_atalhos_csv,
         ),
     )
 
@@ -370,6 +378,10 @@ def detalhe_instancia(request: Request, iid: int):
         raise HTTPException(404, 'Instância não encontrada.')
     mods = _modulos_da_instancia(iid)
     lic = LIC.gerar_licenca(inst['slug'], inst['max_users'], mods)
+    atalhos_atuais = [
+        a['chave']
+        for a in resolver_atalhos_home(inst.get('home_atalhos'), set(config.MODULOS_BASICOS) | set(mods))
+    ]
     return W.templates.TemplateResponse(
         request,
         'console/instancia_detalhe.html',
@@ -379,6 +391,8 @@ def detalhe_instancia(request: Request, iid: int):
             'inst': inst,
             'modulos_checklist': MODULOS_CHECKLIST,
             'modulos_selecionados': mods,
+            'atalhos_home_opcoes': ATALHOS_HOME,
+            'atalhos_atuais': atalhos_atuais,
             'sucesso': '',
             'link_convite': '',
             'env_gerado': LIC.gerar_env_instancia(inst, mods, lic),
@@ -387,6 +401,28 @@ def detalhe_instancia(request: Request, iid: int):
             'modo_escolhido': '',
         },
     )
+
+
+@r.post('/instancias/{iid}/atalhos-home')
+async def atualizar_atalhos_home(request: Request, iid: int):
+    """Atualiza os até 4 botões de acessibilidade da Página Inicial desta instância."""
+    g = _exige_gestor(request)
+    form_raw = await request.form()
+    await W.ler_form(request)
+    inst = db.um(db.PLATAFORMA, 'SELECT * FROM instancias WHERE id = %s', (iid,))
+    if not inst:
+        raise HTTPException(404, 'Instância não encontrada.')
+    mods = _modulos_da_instancia(iid)
+    mods_totais = set(config.MODULOS_BASICOS) | set(mods)
+    atalhos_validos = [a['chave'] for a in resolver_atalhos_home(form_raw.getlist('home_atalhos'), mods_totais)]
+    csv = ','.join(atalhos_validos)
+    db.exe(db.PLATAFORMA, 'UPDATE instancias SET home_atalhos = %s WHERE id = %s', (csv, iid))
+    db.exe(
+        db.PLATAFORMA,
+        'INSERT INTO log_console (quem, acao) VALUES (%s, %s)',
+        (g['nome'], f"Atualizou os 4 botões da Home de {inst['slug']}: {csv}"),
+    )
+    return W.ir(f'/instancias/{iid}', 'Botões de acessibilidade da Página Inicial atualizados!', request)
 
 
 def _diagnosticar_ambiente_local(inst: dict) -> dict:

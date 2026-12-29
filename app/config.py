@@ -64,6 +64,7 @@ TEMA_COR_SECUNDARIA = env('TEMA_COR_SECUNDARIA', '#2563EB')
 TEMA_FONTE = env('TEMA_FONTE', 'Inter')
 _nav_raw = env('TEMA_NAVBAR_POSICAO', 'left').lower()
 TEMA_NAVBAR_POSICAO = _nav_raw if _nav_raw in ('top', 'left', 'right') else 'left'
+HOME_ATALHOS = env('HOME_ATALHOS', 'frente_caixa,pedidos_venda,clientes,produtos_estoque')
 
 # --- Suporte (botão na extremidade da Navbar) ---
 SUPORTE_EMAIL = env('SUPORTE_EMAIL', '')

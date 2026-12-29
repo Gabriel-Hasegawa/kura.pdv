@@ -104,6 +104,7 @@ def gerar_env_instancia(
         f"TEMA_COR_SECUNDARIA={inst['cor_secundaria']}",
         f"TEMA_FONTE={inst['fonte']}",
         f"TEMA_NAVBAR_POSICAO={inst['navbar_posicao']}",
+        f"HOME_ATALHOS={inst.get('home_atalhos') or config.HOME_ATALHOS}",
         '',
         '# Suporte',
         f"SUPORTE_EMAIL={suporte_email or config.SUPORTE_EMAIL}",

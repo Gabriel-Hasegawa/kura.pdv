@@ -156,6 +156,7 @@ def _instancia_env_padrao() -> dict:
         'cor_secundaria': config.TEMA_COR_SECUNDARIA,
         'fonte': config.TEMA_FONTE,
         'navbar_posicao': config.TEMA_NAVBAR_POSICAO,
+        'home_atalhos': config.HOME_ATALHOS,
     }
 
 

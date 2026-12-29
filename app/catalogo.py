@@ -95,6 +95,46 @@ MODULOS = [
 MOD = {m[0]: m for m in MODULOS}
 MODULOS_CHECKLIST = [m for m in MODULOS if m[3] == 'opc']
 
+# Botões de acessibilidade (Acesso Rápido) disponíveis para a Página Inicial do PDV (máx. 4)
+# (chave, rotulo, rota, modulo_necessario, icone)
+ATALHOS_HOME = [
+    ('frente_caixa', 'Frente de Caixa', '/frente-caixa', 'frente_caixa', '🏪'),
+    ('pedidos_venda', 'Pedidos de Venda', '/pedidos', 'pedidos_venda', '🧾'),
+    ('proposta_comercial', 'Proposta Comercial', '/propostas', 'proposta_comercial', '📄'),
+    ('clientes', 'Clientes', '/clientes', 'clientes', '👥'),
+    ('produtos_estoque', 'Produtos / Serviços', '/itens', 'produtos_estoque', '📦'),
+    ('controle_estoque', 'Controle de Estoque', '/estoque', 'produtos_estoque', '📊'),
+    ('contas', 'Contas', '/contas', 'contas', '💰'),
+]
+ATALHOS_HOME_MAP = {a[0]: a for a in ATALHOS_HOME}
+ATALHOS_HOME_PADRAO = ('frente_caixa', 'pedidos_venda', 'clientes', 'produtos_estoque')
+
+
+def resolver_atalhos_home(raw: str | list[str] | None, modulos_ativos: set[str] | frozenset[str], is_dev: bool = False) -> list[dict]:
+    """Filtra e retorna até 4 botões de acessibilidade válidos e liberados para a instância."""
+    if isinstance(raw, str):
+        chaves = [x.strip() for x in raw.split(',') if x.strip()]
+    elif isinstance(raw, (list, tuple)):
+        chaves = [str(x).strip() for x in raw if str(x).strip()]
+    else:
+        chaves = []
+
+    if not chaves:
+        chaves = list(ATALHOS_HOME_PADRAO)
+
+    resultado: list[dict] = []
+    vistos: set[str] = set()
+    for ch in chaves:
+        if ch in vistos or ch not in ATALHOS_HOME_MAP:
+            continue
+        _, rotulo, rota, mod_req, icone = ATALHOS_HOME_MAP[ch]
+        if is_dev or mod_req in ('clientes', 'pedidos_venda') or mod_req in modulos_ativos:
+            vistos.add(ch)
+            resultado.append({'chave': ch, 'rotulo': rotulo, 'rota': rota, 'icone': icone})
+        if len(resultado) >= 4:
+            break
+    return resultado
+
 PERFIS = {
     'DEVELOPER': 'Desenvolvedor (acesso irrestrito)',
     'SUPER_ADMIN': 'Super Admin (Gestor)',

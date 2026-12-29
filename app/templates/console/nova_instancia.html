@@ -55,8 +55,22 @@
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px">
         {% for chave, m_nome, _, _, m_resumo, _ in modulos_checklist %}
           <label style="display:flex;gap:8px;align-items:flex-start;padding:10px;border:1px solid #E2E8F0;border-radius:8px;cursor:pointer">
-            <input type="checkbox" name="modulos" value="{{ chave }}" checked>
+            <input type="checkbox" name="modulos" value="{{ chave }}" class="chk-mod-kura" checked>
             <span><strong>{{ m_nome }}</strong><br><small style="color:#64748B">{{ m_resumo }}</small></span>
+          </label>
+        {% endfor %}
+      </div>
+
+      <h2 style="font-size:1.05rem">2.1. Botões de Acessibilidade na Página Inicial (até 4 botões)</h2>
+      <p style="font-size:.86rem;color:#475569;margin-top:0">
+        Escolha até <strong>4 atalhos rápidos</strong> que aparecerão no topo da tela inicial do PDV (apenas módulos ativos acima ficam disponíveis).
+        <span id="contador-atalhos" style="font-weight:700;color:var(--kura-secundaria)"></span>
+      </p>
+      <div id="grid-atalhos-home" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-bottom:18px">
+        {% for chave, rotulo, rota, mod_req, icone in atalhos_home_opcoes %}
+          <label data-mod-req="{{ mod_req }}" style="display:flex;gap:8px;align-items:center;padding:10px;border:1px solid #E2E8F0;border-radius:8px;cursor:pointer">
+            <input type="checkbox" name="home_atalhos" value="{{ chave }}" class="chk-atalho-home" data-mod-req="{{ mod_req }}"{% if chave in atalhos_home_padrao %} checked{% endif %}>
+            <span>{{ icone }} <strong>{{ rotulo }}</strong></span>
           </label>
         {% endfor %}
       </div>
@@ -117,11 +131,44 @@
 (function(){
   const inp = document.getElementById('logo_file');
   const prev = document.getElementById('logo-preview');
-  if (!inp || !prev) return;
-  inp.addEventListener('change', () => {
-    const f = inp.files && inp.files[0];
-    if (f) prev.src = URL.createObjectURL(f);
-  });
+  if (inp && prev) {
+    inp.addEventListener('change', () => {
+      const f = inp.files && inp.files[0];
+      if (f) prev.src = URL.createObjectURL(f);
+    });
+  }
+
+  // Sincroniza os 4 botões de acessibilidade da Home com os módulos marcados no checklist
+  const modChecks = Array.from(document.querySelectorAll('.chk-mod-kura'));
+  const atalhoChecks = Array.from(document.querySelectorAll('.chk-atalho-home'));
+  const contEl = document.getElementById('contador-atalhos');
+
+  function atualizarAtalhos(){
+    const modsAtivos = new Set(['clientes', 'pedidos_venda']);
+    modChecks.forEach(c => { if (c.checked) modsAtivos.add(c.value); });
+
+    let marcados = 0;
+    atalhoChecks.forEach(c => {
+      const req = c.dataset.modReq;
+      const disponivel = modsAtivos.has(req);
+      if (!disponivel) c.checked = false;
+      if (c.checked) marcados++;
+      c.closest('label').style.opacity = disponivel ? '1' : '.45';
+      c.disabled = !disponivel;
+    });
+
+    atalhoChecks.forEach(c => {
+      const req = c.dataset.modReq;
+      if (modsAtivos.has(req) && !c.checked) {
+        c.disabled = marcados >= 4;
+      }
+    });
+    if (contEl) contEl.textContent = `(${marcados}/4 selecionados)`;
+  }
+
+  modChecks.forEach(c => c.addEventListener('change', atualizarAtalhos));
+  atalhoChecks.forEach(c => c.addEventListener('change', atualizarAtalhos));
+  atualizarAtalhos();
 })();
 </script>
 {% include 'partials/modal_saida_console.html' %}

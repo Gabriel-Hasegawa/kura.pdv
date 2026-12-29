@@ -16,7 +16,7 @@ RUN rm -rf \
     /srv/app/console_kura.py \
     /srv/app/ativacao.py \
     /srv/app/templates/console \
-    /srv/app/migrations/001_plataforma.sql
+    /srv/app/migrations/*plataforma*.sql
 USER kura
 
 # Alvo padrão (VPS da FGG tech / TrueNAS — PAPEL=gestao ou PAPEL=tudo):
