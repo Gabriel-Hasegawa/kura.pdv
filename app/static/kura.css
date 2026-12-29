@@ -17,8 +17,15 @@ a:hover{text-decoration:underline}
   gap:8px;
   padding:14px 16px;
 }
-.nav-top .kura-nav{flex-direction:row;align-items:center;flex-wrap:wrap;width:100%}
-.nav-left .kura-nav,.nav-right .kura-nav{flex-direction:column;width:250px;flex-shrink:0}
+.nav-top .kura-nav{
+  flex-direction:row;align-items:center;flex-wrap:wrap;width:100%;
+  position:sticky;top:0;z-index:40;
+}
+.nav-left .kura-nav,.nav-right .kura-nav{
+  flex-direction:column;width:250px;flex-shrink:0;
+  position:sticky;top:0;height:100vh;max-height:100vh;
+  overflow-y:auto;z-index:40;
+}
 
 .kura-brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.05rem;color:inherit;padding:4px 6px}
 .kura-brand img{height:30px;width:auto;max-width:140px;object-fit:contain}
