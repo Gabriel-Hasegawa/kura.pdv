@@ -1,118 +1,743 @@
 {% extends 'base_app.html' %}
 {% block titulo %}Frente de Caixa{% endblock %}
 {% block conteudo %}
-<h1 style="margin-top:0">Frente de Caixa (PDV Balcão)</h1>
+<style>
+  .fc-grid{display:grid;grid-template-columns:1.05fr 1.25fr;gap:18px;align-items:stretch;min-height:calc(100vh - 140px)}
+  @media (max-width:980px){.fc-grid{grid-template-columns:1fr}}
+  .fc-tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:16px}
+  .fc-tab{padding:10px 12px;border-radius:8px;border:1px solid #CBD5E1;background:#F1F5F9;color:#334155;font-weight:700;font-size:.86rem;cursor:pointer;text-align:center;transition:all .15s}
+  .fc-tab.ativo{background:var(--kura-primaria);color:var(--kura-primaria-texto,#FFF);border-color:var(--kura-primaria)}
+  .fc-painel{display:none}
+  .fc-painel.ativo{display:block}
+  .fc-panel-dir{display:flex;flex-direction:column;justify-content:space-between;background:#FFF;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden}
+  .fc-lista-wrap{flex:1;padding:14px 16px;overflow:auto;min-height:320px}
+  .fc-rodape-dir{padding:16px 18px;border-top:1px solid #E2E8F0;background:#F8FAFC}
+  .fc-qtd-ctrl{display:flex;align-items:stretch;border:1px solid #CBD5E1;border-radius:8px;overflow:hidden;background:#FFF}
+  .fc-qtd-ctrl button{border:none;background:#F1F5F9;width:36px;font-weight:700;font-size:1.05rem;cursor:pointer;color:#0F172A}
+  .fc-qtd-ctrl button:hover{background:#E2E8F0}
+  .fc-qtd-ctrl input{border:none !important;border-radius:0 !important;text-align:center;width:100%;min-width:60px}
+  .fc-dropdown{position:absolute;left:0;right:0;top:100%;z-index:30;background:#FFF;border:1px solid #CBD5E1;border-radius:8px;box-shadow:0 12px 28px rgba(15,23,42,.15);max-height:240px;overflow:auto;margin-top:4px;display:none}
+  .fc-drop-item{padding:9px 12px;cursor:pointer;border-bottom:1px solid #F1F5F9;display:flex;justify-content:space-between;gap:10px;font-size:.88rem}
+  .fc-drop-item:hover{background:#F1F5F9}
+  .fc-vazio{display:flex;flex-direction:column;align-items:center;justify-content:center;height:280px;color:#94A3B8;text-align:center}
+  .fc-cli-info{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px 14px;font-size:.88rem}
+</style>
 
-<div style="display:grid;grid-template-columns:1.3fr 1fr;gap:20px;align-items:start">
-  <div class="card">
-    <h2 style="margin-top:0;font-size:1.05rem">Adicionar Itens Rápidos</h2>
-    <div class="campo" style="margin-bottom:14px">
-      <label for="pdv-busca-item">Buscar por código, nome ou bipar GTIN (código de barras + Enter)</label>
-      <input id="pdv-busca-item" type="text" placeholder="Digite ou bipe o código de barras e pressione Enter..." autocomplete="off">
+<div class="page-header" style="margin-bottom:14px">
+  <div>
+    <h1 style="margin:0;font-size:1.35rem">Frente de Caixa (FC)</h1>
+    <small style="color:#64748B">Venda rápida com baixa automática de Estoque, Contas e finalização em Pedidos de Venda.</small>
+  </div>
+  <div id="fc-status-resumo" style="font-size:.84rem;color:#475569">
+    Cliente: <strong id="fc-hdr-cliente">{{ consumidor_final.name if consumidor_final else 'Consumidor Final' }}</strong>
+  </div>
+</div>
+
+<div id="fc-alerta-erro" class="erro" style="display:none;margin-bottom:12px"></div>
+
+<div class="fc-grid">
+  <!-- COLUNA ESQUERDA: 3 Abas (Produto, Cliente, Pagamento) -->
+  <div class="card" style="display:flex;flex-direction:column">
+    <div class="fc-tabs" role="tablist">
+      <button type="button" class="fc-tab ativo" id="fc-tab-produto" onclick="fcTrocarAba('produto')">Produto (Alt+Z)</button>
+      <button type="button" class="fc-tab" id="fc-tab-cliente" onclick="fcTrocarAba('cliente')">Cliente (Alt+C)</button>
+      <button type="button" class="fc-tab" id="fc-tab-pagamento" onclick="fcTrocarAba('pagamento')">Pagamento (Alt+B)</button>
     </div>
-    <div id="pdv-catalogo-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">
-      {% for it in catalogo %}
-        <button
-          type="button"
-          class="card pdv-item-btn"
-          data-busca="{{ (it.code ~ ' ' ~ it.name ~ ' ' ~ (it.gtin or ''))|lower|e }}"
-          style="text-align:left;cursor:pointer;padding:12px"
-          onclick="pdvAdicionar({id:{{ it.id }}, code:'{{ it.code|e }}', name:'{{ it.name|e }}', price:{{ it.sale_price }}})"
-        >
-          <div style="font-size:.76rem;color:#64748B">{{ it.code }}</div>
-          <div style="font-weight:700;margin:2px 0">{{ it.name }}</div>
-          <div style="color:var(--kura-secundaria);font-weight:700">{{ it.sale_price|moeda }}</div>
-        </button>
-      {% endfor %}
+
+    <!-- ABA 1: PRODUTO -->
+    <div id="fc-painel-produto" class="fc-painel ativo">
+      <div class="campo" style="position:relative">
+        <label for="fc-busca-item">Pesquise por código, descrição ou GTIN</label>
+        <input id="fc-busca-item" type="text" placeholder="Pesquise por código, descrição ou GTIN (Enter para selecionar)..." autocomplete="off">
+        <div id="fc-drop-item" class="fc-dropdown"></div>
+      </div>
+
+      <!-- Card destaque do item selecionado -->
+      <div style="border:1px solid #E2E8F0;border-radius:10px;padding:14px;background:#F8FAFC;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <div>
+          <div style="font-size:.78rem;color:#64748B">Item selecionado</div>
+          <div id="fc-sel-nome" style="font-weight:700;font-size:1.05rem;color:#0F172A">Nenhum item selecionado</div>
+          <small style="color:#475569">
+            Código: <code id="fc-sel-code">—</code> ·
+            Saldo atual: <strong id="fc-sel-estoque">—</strong>
+          </small>
+        </div>
+        <div style="text-align:right">
+          <div style="font-size:.78rem;color:#64748B">Valor unitário</div>
+          <div id="fc-sel-preco-grande" style="font-size:1.6rem;font-weight:800;color:var(--kura-primaria)">0,00</div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1.1fr 1fr 1fr 1fr;gap:10px;align-items:end;margin-bottom:14px">
+        <div class="campo" style="margin:0">
+          <label for="fc-qtd">Quantidade</label>
+          <div class="fc-qtd-ctrl">
+            <button type="button" onclick="fcAjustarQtd(-1)" aria-label="Diminuir">−</button>
+            <input id="fc-qtd" type="text" inputmode="decimal" value="1">
+            <button type="button" onclick="fcAjustarQtd(1)" aria-label="Aumentar">+</button>
+          </div>
+        </div>
+        <div class="campo" style="margin:0">
+          <label for="fc-desc-item">Desconto (R$)</label>
+          <input id="fc-desc-item" type="text" inputmode="decimal" value="0,00">
+        </div>
+        <div class="campo" style="margin:0">
+          <label for="fc-preco-un">Valor unitário</label>
+          <input id="fc-preco-un" type="text" inputmode="decimal" value="0,00">
+        </div>
+        <div class="campo" style="margin:0">
+          <label for="fc-subtotal">Subtotal</label>
+          <input id="fc-subtotal" type="text" readonly value="0,00" style="background:#F1F5F9;font-weight:700">
+        </div>
+      </div>
+
+      <button type="button" class="btn" style="width:100%" onclick="fcAdicionarSelecionado()">+ Adicionar item à venda</button>
+    </div>
+
+    <!-- ABA 2: CLIENTE -->
+    <div id="fc-painel-cliente" class="fc-painel">
+      <div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:14px">
+        <div class="campo" style="flex:1;margin:0;position:relative">
+          <label for="fc-busca-cli">Buscar cliente por nome ou CPF/CNPJ</label>
+          <input id="fc-busca-cli" type="text" placeholder="Digite nome, CPF ou CNPJ..." autocomplete="off">
+          <div id="fc-drop-cli" class="fc-dropdown"></div>
+        </div>
+        <button type="button" class="btn-destaque" onclick="fcAbrirNovoCliente()" style="white-space:nowrap">+ Novo Cliente</button>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <strong style="font-size:.92rem">Informações do cliente vinculado</strong>
+        <button type="button" class="btn outline" style="padding:4px 10px;font-size:.8rem" onclick="fcUsarConsumidorFinal()">Usar Consumidor Final</button>
+      </div>
+
+      <div class="fc-cli-info" id="fc-cli-detalhes">
+        <div><small style="color:#64748B;display:block">Código</small><strong id="fc-cli-code">0</strong></div>
+        <div><small style="color:#64748B;display:block">Tipo</small><strong id="fc-cli-tipo">PF</strong></div>
+        <div style="grid-column:1 / -1"><small style="color:#64748B;display:block">Nome / Razão Social</small><strong id="fc-cli-nome">Consumidor Final</strong></div>
+        <div><small style="color:#64748B;display:block">CPF / CNPJ</small><strong id="fc-cli-doc">—</strong></div>
+        <div><small style="color:#64748B;display:block">Telefone</small><strong id="fc-cli-tel">—</strong></div>
+        <div style="grid-column:1 / -1"><small style="color:#64748B;display:block">E-mail</small><strong id="fc-cli-email">—</strong></div>
+      </div>
+    </div>
+
+    <!-- ABA 3: PAGAMENTO -->
+    <div id="fc-painel-pagamento" class="fc-painel">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
+        <div>
+          <strong style="font-size:.95rem">Formas de Pagamento</strong>
+          <small style="display:block;color:#64748B">Pré-preenchido com <strong>À vista</strong>. A soma deve bater exatamente com o Total da Venda.</small>
+        </div>
+        <button type="button" class="btn outline" style="padding:5px 10px;font-size:.82rem" onclick="fcAddParcela()">+ Adicionar forma</button>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+        <div class="campo" style="margin:0">
+          <label for="fc-desconto-geral">Desconto geral (R$)</label>
+          <input id="fc-desconto-geral" type="text" inputmode="decimal" value="0,00">
+        </div>
+        <div class="campo" style="margin:0">
+          <label for="fc-outras-desp">Outras despesas (R$)</label>
+          <input id="fc-outras-desp" type="text" inputmode="decimal" value="0,00">
+        </div>
+      </div>
+
+      <div id="fc-parcelas-lista" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px"></div>
+
+      <div id="fc-pag-status" style="padding:8px 12px;border-radius:8px;font-size:.84rem;font-weight:600;background:#F0FDF4;border:1px solid #86EFAC;color:#166534">
+        Soma dos pagamentos confere com o total da venda.
+      </div>
     </div>
   </div>
 
-  <form method="post" action="/frente-caixa/finalizar" class="card" id="form-pdv">
-    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
-    <input type="hidden" name="itens_json" id="pdv-itens-json" value="[]">
-    <h2 style="margin-top:0;font-size:1.05rem">Resumo da Compra</h2>
+  <!-- COLUNA DIREITA: Lista de Itens + Total + Botão Finalizar Venda -->
+  <div class="fc-panel-dir">
+    <div class="fc-lista-wrap">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <strong style="font-size:1rem">Itens da Venda</strong>
+        <small style="color:#64748B"><span id="fc-qtd-total">0</span> item(ns)</small>
+      </div>
 
-    <div class="campo">
-      <label for="customer_id">Cliente (opcional — padrão: Consumidor Final)</label>
-      <select id="customer_id" name="customer_id">
-        <option value="">Consumidor Final (Automático)</option>
-        {% for c in clientes %}<option value="{{ c.id }}">{{ c.name }} ({{ c.code }})</option>{% endfor %}
-      </select>
+      <div id="fc-vazio" class="fc-vazio">
+        <div style="font-size:3rem;opacity:.45;margin-bottom:6px">🏪</div>
+        <div style="font-weight:600">Nenhum item adicionado à venda</div>
+        <small>Pesquise por código, nome ou bipe o GTIN na aba Produto.</small>
+      </div>
+
+      <table id="fc-tabela-itens" style="width:100%;border-collapse:collapse;font-size:.88rem;display:none">
+        <thead>
+          <tr style="text-align:left;border-bottom:1px solid #E2E8F0;color:#475569">
+            <th style="padding:7px 6px">ID</th>
+            <th style="padding:7px 6px">Nome</th>
+            <th style="padding:7px 6px;text-align:right">Qtd.</th>
+            <th style="padding:7px 6px;text-align:right">Preço un.</th>
+            <th style="padding:7px 6px;text-align:right">Subtotal</th>
+            <th style="padding:7px 6px;text-align:right">Ação</th>
+          </tr>
+        </thead>
+        <tbody id="fc-tbody-itens"></tbody>
+      </table>
     </div>
 
-    <div id="pdv-lista" style="min-height:110px;border:1px solid #E2E8F0;border-radius:8px;padding:10px;margin-bottom:12px;font-size:.9rem">
-      <small style="color:#64748B">Nenhum item adicionado ainda.</small>
+    <div class="fc-rodape-dir">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px">
+        <span style="font-size:1rem;font-weight:600;color:#334155">Total da Venda</span>
+        <strong id="fc-total-venda" style="font-size:2rem;color:var(--kura-primaria);line-height:1">R$ 0,00</strong>
+      </div>
+      <div style="display:flex;gap:10px">
+        <button type="button" class="btn outline" onclick="fcLimparVenda()" style="white-space:nowrap">Limpar venda</button>
+        <button type="button" id="fc-btn-finalizar" class="btn-destaque" onclick="fcFinalizarVenda()" style="flex:1;font-size:1.02rem;padding:12px 18px;justify-content:center">
+          Finalizar Venda (Alt+S)
+        </button>
+      </div>
     </div>
-
-    <div style="display:flex;justify-content:space-between;margin-bottom:6px">
-      <span>Nº de itens:</span><strong id="pdv-qtd">0</strong>
-    </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid #E2E8F0;margin-bottom:12px">
-      <span>Total da venda:</span>
-      <strong id="pdv-total" style="font-size:1.5rem">R$ 0,00</strong>
-    </div>
-
-    <button class="btn" style="width:100%" type="submit">Finalizar Venda (À vista → Pedidos)</button>
-  </form>
+  </div>
 </div>
 
-<script>
-const pdvCarrinho = [];
-function pdvRender(){
-  const box = document.getElementById('pdv-lista');
-  const inp = document.getElementById('pdv-itens-json');
-  const qtdEl = document.getElementById('pdv-qtd');
-  const totEl = document.getElementById('pdv-total');
-  if (!pdvCarrinho.length){
-    box.innerHTML = '<small style="color:#64748B">Nenhum item adicionado ainda.</small>';
-    inp.value = '[]'; qtdEl.textContent = '0'; totEl.textContent = 'R$ 0,00'; return;
-  }
-  let qtd = 0, tot = 0;
-  box.innerHTML = pdvCarrinho.map((it, idx) => {
-    const sub = it.quantity * it.unit_price;
-    qtd += it.quantity; tot += sub;
-    return `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #F1F5F9">
-      <span>${it.quantity}x ${it.description}</span>
-      <span>R$ ${sub.toFixed(2).replace('.', ',')} <button type="button" onclick="pdvCarrinho.splice(${idx},1);pdvRender()" style="border:none;background:none;color:#DC2626;cursor:pointer">✕</button></span>
-    </div>`;
-  }).join('');
-  inp.value = JSON.stringify(pdvCarrinho);
-  qtdEl.textContent = String(qtd);
-  totEl.textContent = 'R$ ' + tot.toFixed(2).replace('.', ',');
-}
-function pdvAdicionar(it){
-  const ex = pdvCarrinho.find(x => x.item_id === it.id);
-  if (ex) ex.quantity += 1;
-  else pdvCarrinho.push({item_id: it.id, code: it.code, description: it.name, quantity: 1, unit_price: it.price});
-  pdvRender();
-}
+<!-- Modal: Novo Cliente rápido na Frente de Caixa -->
+<dialog id="modal-fc-novo-cliente" class="kura-modal">
+  <form id="form-fc-novo-cliente">
+    <input type="hidden" name="csrf" value="{{ csrf_token(request) }}">
+    <div class="modal-head">
+      <h2 style="margin:0;font-size:1.1rem">Novo Cliente (Frente de Caixa)</h2>
+      <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-fc-novo-cliente')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="fc-cli-modal-erro" class="erro" style="display:none"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="campo">
+          <label for="fc-nc-tipo">Tipo de pessoa</label>
+          <select id="fc-nc-tipo" name="person_type">
+            <option value="PF">Pessoa Física (CPF)</option>
+            <option value="PJ">Pessoa Jurídica (CNPJ)</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="fc-nc-code">Código (opcional)</label>
+          <input id="fc-nc-code" name="code" inputmode="numeric" placeholder="Automático (1, 2, 3...)">
+        </div>
+      </div>
+      <div class="campo">
+        <label for="fc-nc-nome">Nome / Razão Social *</label>
+        <input id="fc-nc-nome" name="name" required placeholder="Obrigatório">
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="campo">
+          <label for="fc-nc-doc" id="fc-nc-doc-lbl">CPF (opcional)</label>
+          <input id="fc-nc-doc" name="document" inputmode="numeric" maxlength="14" placeholder="000.000.000-00">
+        </div>
+        <div class="campo">
+          <label for="fc-nc-tel">Telefone (opcional)</label>
+          <input id="fc-nc-tel" name="phone" inputmode="numeric" data-mask="telefone" maxlength="15" placeholder="(00) 00000-0000">
+        </div>
+      </div>
+      <div class="campo" style="margin-bottom:0">
+        <label for="fc-nc-email">E-mail (opcional)</label>
+        <input id="fc-nc-email" name="email" type="email" placeholder="cliente@exemplo.com">
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn outline" onclick="fecharModal('modal-fc-novo-cliente')">Cancelar</button>
+      <button type="submit" class="btn-destaque" id="fc-nc-salvar">Cadastrar e Vincular</button>
+    </div>
+  </form>
+</dialog>
 
+<!-- Modal: Falta de Estoque (mesmo modelo de Pedidos de Venda; preserva a venda intacta!) -->
+<dialog id="modal-fc-falta-estoque" class="kura-modal" style="max-width:540px">
+  <div class="modal-head">
+    <h2 style="margin:0;font-size:1.1rem;color:#991B1B">Não foi possível finalizar — Estoque insuficiente</h2>
+    <button type="button" class="modal-close" aria-label="Fechar" onclick="fecharModal('modal-fc-falta-estoque')">✕</button>
+  </div>
+  <div class="modal-body">
+    <p style="margin-top:0;color:#334155">
+      A venda <strong>não foi encerrada</strong> e todos os produtos continuam mantidos na tela.
+      Ajuste as quantidades ou dê entrada no estoque para os itens abaixo:
+    </p>
+    <ul id="fc-falta-lista" style="margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px"></ul>
+  </div>
+  <div class="modal-foot">
+    <a class="btn outline" href="/estoque" target="_blank" rel="noopener" style="text-decoration:none">Abrir Controle de Estoque ↗</a>
+    <button type="button" class="btn-destaque" onclick="fecharModal('modal-fc-falta-estoque')">Voltar para a venda</button>
+  </div>
+</dialog>
+
+<script>
 (function(){
-  const inp = document.getElementById('pdv-busca-item');
-  if (!inp) return;
-  inp.addEventListener('input', () => {
-    const q = inp.value.trim().toLowerCase();
-    document.querySelectorAll('.pdv-item-btn').forEach(btn => {
-      btn.style.display = (!q || btn.dataset.busca.includes(q)) ? '' : 'none';
+  const CSRF = '{{ csrf_token(request) }}';
+  const CONSUMIDOR_FINAL = {{ (consumidor_final or {'id': '', 'code': '0', 'person_type': 'PF', 'name': 'Consumidor Final', 'document': '', 'email': '', 'phone': ''}) | tojson }};
+
+  let itemSelecionado = null;
+  let clienteAtual = Object.assign({}, CONSUMIDOR_FINAL);
+  const carrinho = [];
+  const parcelas = [];
+
+  function esc(s){
+    return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function hojeLocal(){
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const dia = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${dia}`;
+  }
+  function parseBR(v){
+    let s = String(v || '0').trim().replace('R$', '').replace(/\s+/g, '');
+    if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '').replace(',', '.');
+    else if (s.includes(',')) s = s.replace(',', '.');
+    const n = Number(s);
+    return Number.isFinite(n) ? n : 0;
+  }
+  function fmtBR(n){
+    return (Number(n) || 0).toFixed(2).replace('.', ',');
+  }
+  function mostrarErro(msg){
+    const el = document.getElementById('fc-alerta-erro');
+    if (!msg){ el.style.display = 'none'; el.textContent = ''; return; }
+    el.textContent = msg;
+    el.style.display = 'block';
+  }
+
+  // --- Abas ---
+  window.fcTrocarAba = function(nome){
+    ['produto', 'cliente', 'pagamento'].forEach(a => {
+      document.getElementById(`fc-tab-${a}`).classList.toggle('ativo', a === nome);
+      document.getElementById(`fc-painel-${a}`).classList.toggle('ativo', a === nome);
     });
+    if (nome === 'produto') document.getElementById('fc-busca-item').focus();
+    if (nome === 'cliente') document.getElementById('fc-busca-cli').focus();
+  };
+
+  document.addEventListener('keydown', function(ev){
+    if (!ev.altKey) return;
+    const k = ev.key.toLowerCase();
+    if (k === 'z'){ ev.preventDefault(); fcTrocarAba('produto'); }
+    else if (k === 'c'){ ev.preventDefault(); fcTrocarAba('cliente'); }
+    else if (k === 'b'){ ev.preventDefault(); fcTrocarAba('pagamento'); }
+    else if (k === 's'){ ev.preventDefault(); fcFinalizarVenda(); }
   });
-  inp.addEventListener('keydown', async (ev) => {
+
+  // --- Aba Produto ---
+  const inpBuscaItem = document.getElementById('fc-busca-item');
+  const dropItem = document.getElementById('fc-drop-item');
+  const inpQtd = document.getElementById('fc-qtd');
+  const inpDescItem = document.getElementById('fc-desc-item');
+  const inpPrecoUn = document.getElementById('fc-preco-un');
+  const inpSub = document.getElementById('fc-subtotal');
+
+  function atualizarPreviewItem(){
+    const q = Math.max(0, parseBR(inpQtd.value));
+    const p = Math.max(0, parseBR(inpPrecoUn.value));
+    const d = Math.max(0, parseBR(inpDescItem.value));
+    const sub = Math.max(0, (q * p) - d);
+    inpSub.value = fmtBR(sub);
+    document.getElementById('fc-sel-preco-grande').textContent = fmtBR(p);
+  }
+
+  function selecionarItem(it){
+    itemSelecionado = it;
+    document.getElementById('fc-sel-nome').textContent = it.name;
+    document.getElementById('fc-sel-code').textContent = it.code;
+    document.getElementById('fc-sel-estoque').textContent = it.type === 'PRODUCT' ? String(it.stock_quantity) : 'Serviço';
+    inpQtd.value = '1';
+    inpDescItem.value = '0,00';
+    inpPrecoUn.value = fmtBR(it.sale_price);
+    atualizarPreviewItem();
+    dropItem.style.display = 'none';
+  }
+
+  window.fcAjustarQtd = function(delta){
+    const atual = Math.max(1, parseBR(inpQtd.value) + delta);
+    inpQtd.value = String(atual);
+    atualizarPreviewItem();
+  };
+
+  [inpQtd, inpDescItem, inpPrecoUn].forEach(el => el.addEventListener('input', atualizarPreviewItem));
+
+  let timerBuscaItem = null;
+  async function buscarItens(termo){
+    const res = await fetch(`/itens/buscar?q=${encodeURIComponent(termo)}`, { credentials: 'same-origin' });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.itens || [];
+  }
+
+  inpBuscaItem.addEventListener('input', function(){
+    clearTimeout(timerBuscaItem);
+    const q = inpBuscaItem.value.trim();
+    timerBuscaItem = setTimeout(async () => {
+      const lista = await buscarItens(q);
+      if (!lista.length){ dropItem.style.display = 'none'; return; }
+      dropItem.innerHTML = lista.map((it, idx) =>
+        `<div class="fc-drop-item" data-idx="${idx}">
+          <span><strong><code>${esc(it.code)}</code> — ${esc(it.name)}</strong><br><small style="color:#64748B">Saldo: ${it.type === 'PRODUCT' ? it.stock_quantity : 'Serviço'}</small></span>
+          <strong>R$ ${fmtBR(it.sale_price)}</strong>
+        </div>`
+      ).join('');
+      dropItem.querySelectorAll('.fc-drop-item').forEach((el, idx) => {
+        el.addEventListener('click', () => {
+          selecionarItem(lista[idx]);
+          inpBuscaItem.value = '';
+        });
+      });
+      dropItem.style.display = 'block';
+    }, 150);
+  });
+
+  inpBuscaItem.addEventListener('keydown', async function(ev){
     if (ev.key !== 'Enter') return;
     ev.preventDefault();
-    const q = inp.value.trim();
+    const q = inpBuscaItem.value.trim();
     if (!q) return;
-    try {
-      const res = await fetch(`/itens/buscar?q=${encodeURIComponent(q)}`, { credentials: 'same-origin' });
-      const data = await res.json();
-      const lista = data.itens || [];
-      if (lista.length) {
-        const exato = lista.find(x => (x.gtin && x.gtin === q) || x.code.toLowerCase() === q.toLowerCase()) || lista[0];
-        pdvAdicionar({id: exato.id, code: exato.code, name: exato.name, price: exato.sale_price});
-        inp.value = '';
-        document.querySelectorAll('.pdv-item-btn').forEach(btn => { btn.style.display = ''; });
-      }
-    } catch (_e) {}
+    const lista = await buscarItens(q);
+    if (!lista.length) return;
+    const exato = lista.find(x => (x.gtin && x.gtin === q) || x.code.toLowerCase() === q.toLowerCase()) || lista[0];
+    selecionarItem(exato);
+    // Se bipou GTIN ou código exato, já adiciona 1 unidade direto à venda!
+    if ((exato.gtin && exato.gtin === q) || exato.code.toLowerCase() === q.toLowerCase()){
+      fcAdicionarSelecionado();
+    }
+    inpBuscaItem.value = '';
   });
+
+  window.fcAdicionarSelecionado = function(){
+    mostrarErro('');
+    if (!itemSelecionado){
+      mostrarErro('Selecione um produto ou serviço antes de adicionar.');
+      return;
+    }
+    const q = parseBR(inpQtd.value);
+    const p = parseBR(inpPrecoUn.value);
+    const d = Math.max(0, parseBR(inpDescItem.value));
+    if (q <= 0){ mostrarErro('Informe uma quantidade maior que zero.'); return; }
+    // Aplica eventual desconto do item no preço unitário efetivo para manter consistência com sales_order_items
+    const precoEfetivo = Math.max(0, p - (d / q));
+    const existente = carrinho.find(x => x.item_id === itemSelecionado.id && Math.abs(x.unit_price - precoEfetivo) < 0.001);
+    if (existente){
+      existente.quantity = Number((existente.quantity + q).toFixed(3));
+    } else {
+      carrinho.push({
+        item_id: itemSelecionado.id,
+        code: itemSelecionado.code,
+        description: itemSelecionado.name,
+        quantity: q,
+        unit_price: Number(precoEfetivo.toFixed(2)),
+      });
+    }
+    fcRenderizarTudo();
+  };
+
+  window.fcRemoverItem = function(idx){
+    carrinho.splice(idx, 1);
+    fcRenderizarTudo();
+  };
+
+  // --- Aba Cliente ---
+  const inpBuscaCli = document.getElementById('fc-busca-cli');
+  const dropCli = document.getElementById('fc-drop-cli');
+
+  function renderCliente(){
+    document.getElementById('fc-hdr-cliente').textContent = clienteAtual.name || 'Consumidor Final';
+    document.getElementById('fc-cli-code').textContent = clienteAtual.code || '0';
+    document.getElementById('fc-cli-tipo').textContent = clienteAtual.person_type || 'PF';
+    document.getElementById('fc-cli-nome').textContent = clienteAtual.name || 'Consumidor Final';
+    document.getElementById('fc-cli-doc').textContent = clienteAtual.document || '—';
+    document.getElementById('fc-cli-tel').textContent = clienteAtual.phone || '—';
+    document.getElementById('fc-cli-email').textContent = clienteAtual.email || '—';
+  }
+
+  window.fcUsarConsumidorFinal = function(){
+    clienteAtual = Object.assign({}, CONSUMIDOR_FINAL);
+    renderCliente();
+  };
+
+  let timerBuscaCli = null;
+  inpBuscaCli.addEventListener('input', function(){
+    clearTimeout(timerBuscaCli);
+    const q = inpBuscaCli.value.trim();
+    timerBuscaCli = setTimeout(async () => {
+      const res = await fetch(`/clientes/buscar?q=${encodeURIComponent(q)}`, { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const lista = data.clientes || [];
+      if (!lista.length){ dropCli.style.display = 'none'; return; }
+      dropCli.innerHTML = lista.map((c, idx) =>
+        `<div class="fc-drop-item" data-idx="${idx}">
+          <span><strong>${esc(c.name)}</strong><br><small style="color:#64748B">Cód. ${esc(c.code)} ${c.document ? '· ' + esc(c.document) : ''}</small></span>
+          <span class="badge badge-receber">${esc(c.person_type || 'PF')}</span>
+        </div>`
+      ).join('');
+      dropCli.querySelectorAll('.fc-drop-item').forEach((el, idx) => {
+        el.addEventListener('click', () => {
+          clienteAtual = lista[idx];
+          renderCliente();
+          inpBuscaCli.value = '';
+          dropCli.style.display = 'none';
+        });
+      });
+      dropCli.style.display = 'block';
+    }, 150);
+  });
+
+  // Modal Novo Cliente Rápido
+  const ncTipo = document.getElementById('fc-nc-tipo');
+  const ncDoc = document.getElementById('fc-nc-doc');
+  const ncDocLbl = document.getElementById('fc-nc-doc-lbl');
+  function formatarDocInput(){
+    const isPJ = ncTipo.value === 'PJ';
+    ncDocLbl.textContent = isPJ ? 'CNPJ (opcional)' : 'CPF (opcional)';
+    ncDoc.maxLength = isPJ ? 18 : 14;
+    ncDoc.placeholder = isPJ ? '00.000.000/0000-00' : '000.000.000-00';
+    let d = ncDoc.value.replace(/\D/g, '').slice(0, isPJ ? 14 : 11);
+    if (!isPJ){
+      if (d.length > 9) d = `${d.slice(0,3)}.${d.slice(3,6)}.${d.slice(6,9)}-${d.slice(9)}`;
+      else if (d.length > 6) d = `${d.slice(0,3)}.${d.slice(3,6)}.${d.slice(6)}`;
+      else if (d.length > 3) d = `${d.slice(0,3)}.${d.slice(3)}`;
+    } else {
+      if (d.length > 12) d = `${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5,8)}/${d.slice(8,12)}-${d.slice(12)}`;
+      else if (d.length > 8) d = `${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5,8)}/${d.slice(8)}`;
+      else if (d.length > 5) d = `${d.slice(0,2)}.${d.slice(2,5)}.${d.slice(5)}`;
+      else if (d.length > 2) d = `${d.slice(0,2)}.${d.slice(2)}`;
+    }
+    ncDoc.value = d;
+  }
+  ncTipo.addEventListener('change', formatarDocInput);
+  ncDoc.addEventListener('input', formatarDocInput);
+
+  window.fcAbrirNovoCliente = function(){
+    document.getElementById('form-fc-novo-cliente').reset();
+    document.getElementById('fc-cli-modal-erro').style.display = 'none';
+    formatarDocInput();
+    abrirModal('modal-fc-novo-cliente');
+  };
+
+  document.getElementById('form-fc-novo-cliente').addEventListener('submit', async function(ev){
+    ev.preventDefault();
+    const errEl = document.getElementById('fc-cli-modal-erro');
+    errEl.style.display = 'none';
+    const fd = new FormData(this);
+    try {
+      const res = await fetch('/frente-caixa/cliente-rapido', { method: 'POST', body: fd, credentials: 'same-origin' });
+      const data = await res.json();
+      if (!res.ok || !data.ok){
+        errEl.textContent = data.erro || 'Erro ao cadastrar cliente.';
+        errEl.style.display = 'block';
+        return;
+      }
+      clienteAtual = data.cliente;
+      renderCliente();
+      fecharModal('modal-fc-novo-cliente');
+    } catch (_e) {
+      errEl.textContent = 'Falha de comunicação ao salvar cliente.';
+      errEl.style.display = 'block';
+    }
+  });
+
+  // --- Aba Pagamento (pré-preenchido com À vista, idêntico a Pedidos de Venda) ---
+  function totalVendaAtual(){
+    const totItens = carrinho.reduce((acc, it) => acc + (it.quantity * it.unit_price), 0);
+    const desc = Math.max(0, parseBR(document.getElementById('fc-desconto-geral').value));
+    const desp = Math.max(0, parseBR(document.getElementById('fc-outras-desp').value));
+    return Math.max(0, Number(((totItens + desp) - desc).toFixed(2)));
+  }
+
+  function redistribuirParcelas(indiceTravado = -1){
+    const totalCent = Math.round(totalVendaAtual() * 100);
+    if (!parcelas.length){
+      parcelas.push({ payment_method: 'CASH', due_date: hojeLocal(), amount: totalCent / 100, notes: '', manual: false });
+      return;
+    }
+    if (indiceTravado >= 0){
+      const fixo = Math.round((parcelas[indiceTravado].amount || 0) * 100);
+      const outros = parcelas.map((_, i) => i).filter(i => i !== indiceTravado);
+      if (outros.length){
+        const restante = Math.max(0, totalCent - fixo);
+        const base = Math.floor(restante / outros.length);
+        const sobra = restante - (base * outros.length);
+        outros.forEach((idx, pos) => {
+          parcelas[idx].amount = (base + (pos === 0 ? sobra : 0)) / 100;
+        });
+      }
+      return;
+    }
+    const base = Math.floor(totalCent / parcelas.length);
+    const sobra = totalCent - (base * parcelas.length);
+    parcelas.forEach((p, idx) => {
+      p.amount = (base + (idx === 0 ? sobra : 0)) / 100;
+    });
+  }
+
+  function renderParcelas(){
+    const box = document.getElementById('fc-parcelas-lista');
+    box.innerHTML = parcelas.map((p, idx) => `
+      <div style="display:grid;grid-template-columns:1.1fr 1fr .9fr auto;gap:8px;align-items:center;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:8px">
+        <select onchange="fcAtualizarForma(${idx}, this.value)">
+          <option value="CASH"${p.payment_method === 'CASH' ? ' selected' : ''}>À vista</option>
+          <option value="DEPOSIT"${p.payment_method === 'DEPOSIT' ? ' selected' : ''}>Depósito</option>
+          <option value="DUPLICATE"${p.payment_method === 'DUPLICATE' ? ' selected' : ''}>Duplicata</option>
+        </select>
+        <input type="date" value="${esc(p.due_date)}" onchange="fcAtualizarData(${idx}, this.value)">
+        <input type="text" inputmode="decimal" value="${fmtBR(p.amount)}" onchange="fcAtualizarValor(${idx}, this.value)">
+        <button type="button" class="btn outline" style="padding:5px 8px;color:#DC2626" onclick="fcRemoverParcela(${idx})" ${parcelas.length <= 1 ? 'disabled' : ''}>✕</button>
+      </div>
+    `).join('');
+    atualizarStatusPagamento();
+  }
+
+  function atualizarStatusPagamento(){
+    const tot = totalVendaAtual();
+    const soma = Number(parcelas.reduce((acc, p) => acc + (Number(p.amount) || 0), 0).toFixed(2));
+    const el = document.getElementById('fc-pag-status');
+    if (Math.abs(tot - soma) <= 0.009){
+      el.style.background = '#F0FDF4'; el.style.borderColor = '#86EFAC'; el.style.color = '#166534';
+      el.textContent = `Soma dos pagamentos (R$ ${fmtBR(soma)}) confere com o Total da Venda (R$ ${fmtBR(tot)}).`;
+    } else {
+      el.style.background = '#FEF2F2'; el.style.borderColor = '#FECACA'; el.style.color = '#991B1B';
+      el.textContent = `Atenção: soma dos pagamentos (R$ ${fmtBR(soma)}) difere do Total da Venda (R$ ${fmtBR(tot)}).`;
+    }
+  }
+
+  window.fcAddParcela = function(){
+    parcelas.push({ payment_method: 'DUPLICATE', due_date: hojeLocal(), amount: 0, notes: '', manual: false });
+    redistribuirParcelas();
+    renderParcelas();
+  };
+  window.fcRemoverParcela = function(idx){
+    if (parcelas.length <= 1) return;
+    parcelas.splice(idx, 1);
+    redistribuirParcelas();
+    renderParcelas();
+  };
+  window.fcAtualizarForma = function(idx, val){ parcelas[idx].payment_method = val; };
+  window.fcAtualizarData = function(idx, val){ parcelas[idx].due_date = val || hojeLocal(); };
+  window.fcAtualizarValor = function(idx, val){
+    parcelas[idx].amount = Math.max(0, parseBR(val));
+    parcelas[idx].manual = true;
+    redistribuirParcelas(idx);
+    renderParcelas();
+  };
+
+  document.getElementById('fc-desconto-geral').addEventListener('input', () => { redistribuirParcelas(); fcRenderizarTudo(false); });
+  document.getElementById('fc-outras-desp').addEventListener('input', () => { redistribuirParcelas(); fcRenderizarTudo(false); });
+
+  // --- Renderização geral ---
+  function fcRenderizarTudo(recalcPag = true){
+    const tbody = document.getElementById('fc-tbody-itens');
+    const tab = document.getElementById('fc-tabela-itens');
+    const vazio = document.getElementById('fc-vazio');
+
+    if (!carrinho.length){
+      tab.style.display = 'none';
+      vazio.style.display = 'flex';
+      tbody.innerHTML = '';
+    } else {
+      vazio.style.display = 'none';
+      tab.style.display = 'table';
+      tbody.innerHTML = carrinho.map((it, idx) => {
+        const sub = it.quantity * it.unit_price;
+        return `<tr style="border-bottom:1px solid #F1F5F9">
+          <td style="padding:8px 6px"><code>${esc(it.code)}</code></td>
+          <td style="padding:8px 6px"><strong>${esc(it.description)}</strong></td>
+          <td style="padding:8px 6px;text-align:right">${it.quantity}</td>
+          <td style="padding:8px 6px;text-align:right">R$ ${fmtBR(it.unit_price)}</td>
+          <td style="padding:8px 6px;text-align:right"><strong>R$ ${fmtBR(sub)}</strong></td>
+          <td style="padding:8px 6px;text-align:right">
+            <button type="button" class="btn outline" style="padding:3px 9px;font-size:.78rem;color:#DC2626;border-color:#FECACA" onclick="fcRemoverItem(${idx})">Excluir</button>
+          </td>
+        </tr>`;
+      }).join('');
+    }
+
+    const qtdTotal = carrinho.reduce((acc, it) => acc + it.quantity, 0);
+    document.getElementById('fc-qtd-total').textContent = String(Number(qtdTotal.toFixed(3)));
+    document.getElementById('fc-total-venda').textContent = 'R$ ' + fmtBR(totalVendaAtual());
+    if (recalcPag) redistribuirParcelas();
+    renderParcelas();
+  }
+
+  window.fcLimparVenda = function(){
+    carrinho.length = 0;
+    parcelas.length = 0;
+    document.getElementById('fc-desconto-geral').value = '0,00';
+    document.getElementById('fc-outras-desp').value = '0,00';
+    fcUsarConsumidorFinal();
+    mostrarErro('');
+    fcRenderizarTudo();
+  };
+
+  // --- Finalizar Venda (AJAX — preserva tudo se faltar estoque!) ---
+  window.fcFinalizarVenda = async function(){
+    mostrarErro('');
+    if (!carrinho.length){
+      mostrarErro('Adicione ao menos um item antes de finalizar a venda.');
+      fcTrocarAba('produto');
+      return;
+    }
+
+    const btn = document.getElementById('fc-btn-finalizar');
+    const txtOrig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Finalizando venda...';
+
+    const fd = new FormData();
+    fd.append('csrf', CSRF);
+    if (clienteAtual && clienteAtual.id) fd.append('customer_id', String(clienteAtual.id));
+    fd.append('itens_json', JSON.stringify(carrinho));
+    fd.append('discount_amount', document.getElementById('fc-desconto-geral').value || '0');
+    fd.append('other_expenses', document.getElementById('fc-outras-desp').value || '0');
+    fd.append('parcelas_json', JSON.stringify(parcelas.map((p, idx) => ({
+      installment_number: idx + 1,
+      total_installments: parcelas.length,
+      due_date: p.due_date || hojeLocal(),
+      amount: Number(p.amount || 0).toFixed(2),
+      payment_method: p.payment_method || 'CASH',
+      notes: p.notes || '',
+      is_locked_manual: !!p.manual,
+    }))));
+
+    try {
+      const res = await fetch('/frente-caixa/finalizar-ajax', { method: 'POST', body: fd, credentials: 'same-origin' });
+      const data = await res.json();
+
+      if (res.status === 409 && data.tipo === 'falta_estoque'){
+        // Exibe o modal de falta de estoque (até 5 itens + "... e mais") SEM encerrar nem limpar a venda!
+        const ul = document.getElementById('fc-falta-lista');
+        const htmlItens = (data.itens || []).map(fi => `
+          <li style="background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <strong><code>${esc(fi.code)}</code> — ${esc(fi.name)}</strong>
+            <small style="color:#991B1B;font-weight:600">Disponível: ${esc(fi.disponivel)} · Solicitado: ${esc(fi.solicitado)}</small>
+          </li>
+        `);
+        if (data.tem_mais){
+          const r = Number(data.restantes || 0);
+          htmlItens.push(`
+            <li style="background:#FFFBEB;border:1px dashed #F59E0B;border-radius:8px;padding:10px 12px;text-align:center;font-weight:700;color:#92400E">
+              ... e mais (${r} outro${r > 1 ? 's' : ''} ite${r > 1 ? 'ns' : 'm'} sem estoque)
+            </li>
+          `);
+        }
+        ul.innerHTML = htmlItens.join('');
+        abrirModal('modal-fc-falta-estoque');
+        return;
+      }
+
+      if (!res.ok || !data.ok){
+        mostrarErro(data.erro || 'Não foi possível finalizar a venda.');
+        return;
+      }
+
+      window.location.href = data.redirect || '/pedidos';
+    } catch (_e) {
+      mostrarErro('Erro de comunicação ao tentar finalizar a venda.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = txtOrig;
+    }
+  };
+
+  // Inicializa com Consumidor Final + 1 parcela À vista
+  renderCliente();
+  fcRenderizarTudo();
 })();
 </script>
 {% endblock %}

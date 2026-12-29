@@ -25,14 +25,14 @@ def buscar_clientes_api(request: Request, q: str = ''):
     if not termo:
         rows = db.todos(
             inst['banco'],
-            'SELECT id, code, person_type, name, document, is_system_default '
+            'SELECT id, code, person_type, name, document, email, phone, is_system_default '
             'FROM customers WHERE deleted_at IS NULL '
             'ORDER BY is_system_default DESC, name ASC LIMIT 15',
         )
     elif digitos:
         rows = db.todos(
             inst['banco'],
-            "SELECT id, code, person_type, name, document, is_system_default "
+            "SELECT id, code, person_type, name, document, email, phone, is_system_default "
             "FROM customers WHERE deleted_at IS NULL "
             "AND (name ILIKE %s OR regexp_replace(coalesce(document, ''), '\\D', '', 'g') LIKE %s) "
             "ORDER BY is_system_default DESC, name ASC LIMIT 15",
@@ -41,7 +41,7 @@ def buscar_clientes_api(request: Request, q: str = ''):
     else:
         rows = db.todos(
             inst['banco'],
-            'SELECT id, code, person_type, name, document, is_system_default '
+            'SELECT id, code, person_type, name, document, email, phone, is_system_default '
             'FROM customers WHERE deleted_at IS NULL AND name ILIKE %s '
             'ORDER BY is_system_default DESC, name ASC LIMIT 15',
             (f'%{termo}%',),

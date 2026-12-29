@@ -34,7 +34,7 @@
           <td style="padding:8px">{{ o.created_at }}</td>
           <td style="padding:8px"><strong style="font-size:1.05rem">{{ o.total_amount|moeda }}</strong></td>
           <td style="padding:8px;display:flex;gap:4px;flex-wrap:wrap">
-            {% if o.origin == 'POS_COUNTER' %}<span class="badge badge-receber">Frente de Caixa</span>{% endif %}
+            {% if o.origin == 'POS_COUNTER' %}<span class="badge badge-receber" title="Frente de Caixa">FC</span>{% endif %}
             {% if o.financial_status == 'LAUNCHED' %}<span class="badge badge-pago">Contas lançadas</span>{% endif %}
             {% if o.stock_status == 'LAUNCHED' %}<span class="badge badge-pago">Estoque lançado</span>{% endif %}
             {% if o.status == 'FINALIZED' %}<span class="badge badge-pago">Finalizado</span>
